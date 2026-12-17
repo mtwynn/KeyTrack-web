@@ -8,12 +8,16 @@
 // v2 adds the ARTWORK store for Artwork Explorer (per-album vibe analysis and
 // embeddings). It lives in the same database so there's one connection and one
 // upgrade path; the stores are otherwise independent.
+//
+// v3 adds the DISCO store for DiscoSearch (artist index, profiles, link
+// lookups, discographies and the new-release radar).
 
 const DB_NAME = "keytrack";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 export const CRATE_STORE = "crates";
 export const ARTWORK_STORE = "artwork";
-const STORES = [CRATE_STORE, ARTWORK_STORE];
+export const DISCO_STORE = "disco";
+const STORES = [CRATE_STORE, ARTWORK_STORE, DISCO_STORE];
 
 let dbPromise = null;
 
@@ -31,7 +35,15 @@ function openDb() {
           }
         });
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        // Let a newer tab upgrade the schema instead of blocking on this one.
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        resolve(db);
+      };
       req.onerror = () => reject(req.error);
       // Another tab holds the old version open; it will resolve once that tab
       // closes rather than hanging forever on a rejected promise.

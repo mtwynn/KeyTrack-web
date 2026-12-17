@@ -74,7 +74,22 @@ let CombinedPlaylist = (props) => {
         track: {
           id: t.urn || String(t.id),
           name: t.title,
-          artists: [{ name: (t.user && t.user.username) || "" }],
+          artists: [
+            {
+              name: (t.user && t.user.username) || "",
+              scUser:
+                t.user && t.user.id != null
+                  ? {
+                      id: String(t.user.id),
+                      urn: t.user.urn || `soundcloud:users:${t.user.id}`,
+                      username: t.user.username || "",
+                      permalink: t.user.permalink || "",
+                      permalinkUrl: t.user.permalink_url || "",
+                      avatar: t.user.avatar_url || null,
+                    }
+                  : null,
+            },
+          ],
           album: {
             images: t.artwork_url ? [{ url: t.artwork_url }] : [],
             release_date: rel ? rel.date : undefined,
@@ -215,6 +230,11 @@ let CombinedPlaylist = (props) => {
       chordsById={chordsById}
       bottomInset={bottomInset}
       onOverrideBpm={onOverrideBpm}
+      headerContent={props.headerContent}
+      toolbarExtra={props.toolbarExtra}
+      rowAdornment={props.rowAdornment}
+      initialSort={props.initialSort}
+      onBack={props.onBack}
     />
   );
 };

@@ -192,7 +192,7 @@ function usableItems(items) {
 
 // Read one crate's tracks, preferring whatever is already cached. Returns null
 // when nothing valid is cached, so the caller can decide whether to fetch.
-async function cachedItems(playlistId, snapshotId) {
+export async function cachedItems(playlistId, snapshotId) {
   // PLLibrary's cache first — it's richer and often already warm.
   const shared = await idbGet(`sp:${playlistId}`);
   if (shared && shared.data && shared.data.items) {
@@ -213,7 +213,7 @@ async function cachedItems(playlistId, snapshotId) {
 
 // Persist a freshly-fetched crate in artwork's own namespace, so a crate is
 // only pulled over the network once.
-async function cacheItems(playlistId, snapshotId, items) {
+export async function cacheItems(playlistId, snapshotId, items) {
   if (!snapshotId) return; // nothing safe to version by
   await idbSet(artKey(playlistId), { __v: snapshotId, data: { items } });
 }
@@ -224,7 +224,7 @@ async function cacheItems(playlistId, snapshotId, items) {
 //
 // The shape must stay compatible with PLLibrary's `{ items, features }`, and we
 // must not clobber audio features it may already have stored.
-async function fetchPlaylistItems(spotifyWebApi, spotifyRetry, playlistId) {
+export async function fetchPlaylistItems(spotifyWebApi, spotifyRetry, playlistId) {
   const items = [];
   let offset = 0;
   // eslint-disable-next-line no-constant-condition
@@ -253,7 +253,7 @@ const LIKED_CACHE_KEY = "art:__liked__";
 // Instead, probe just the first page: `total` plus the newest `added_at` change
 // whenever you save or unsave anything, which makes them a reliable version
 // token. Unchanged means ONE request instead of N.
-async function loadLikedSongs(spotifyWebApi, spotifyRetry) {
+export async function loadLikedSongs(spotifyWebApi, spotifyRetry) {
   const first = await spotifyRetry(() =>
     spotifyWebApi.getMySavedTracks({ limit: 50, offset: 0 })
   );
