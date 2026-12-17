@@ -120,6 +120,16 @@ It costs nothing extra to run: covers come from the crate cache the library alre
 
 ---
 
+### 🔎 Every artist you play, everything they've made
+
+**DiscoSearch** gathers every artist credited on a track in your playlists — the Spotify playlists you own or collaborate on, your Liked Songs, and your SoundCloud playlists, likes and reposts — and lays them out **by genre**, biggest first, with your **favorites** pinned on top. Open one artist, or select a handful across genres, and you get a crate of their **whole discography from both platforms**: Spotify albums, singles and features, plus every SoundCloud upload — the VIPs, flips, bootlegs and edits that never reach streaming. Every track is tagged by type and checked against your library, so you can filter down to just what you don't have yet, and other producers' remixes and edits of the artist are one toggle away.
+
+KeyTrack links each Spotify artist to their SoundCloud account on its own when the evidence is solid — **MusicBrainz**, **Wikidata**, a Spotify link on their SoundCloud profile, or the same recording in both of your libraries — and queues the rest for a quick yes or no. Star an artist and their releases from the last month lead the page. Artist names in any crate link straight to their discography.
+
+Links, favorites and tags sync to your account; the artist index and discographies are cached on the device and refresh every time you open them.
+
+---
+
 ## 🤖 How this app was built
 
 Any work that I did with Claude will have a `🤖 Generated with Claude Code` footer on its pull requests. All the features on this app from a product perspective are my own ideas or ideas that I have evolved from using similar DJ and music software, or pain points that I wanted to solve for myself as a DJ and artist.
@@ -167,6 +177,12 @@ redeploy the backend.
 
 > ℹ️ CRA only reads `.env.local` at startup — restart `npm start` after editing it.
 
+DiscoSearch's lookups (SoundCloud accounts, MusicBrainz, Wikidata) go to the
+same backend. To work on those routes without redeploying, also run
+`local-server` (`cd local-server && npm start`; these routes need no
+credentials of their own) and add `REACT_APP_DISCO_API=http://127.0.0.1:8888`
+to `.env.local`. Sign-in still goes through the deployed backend.
+
 ---
 
 ### Option B — full stack locally
@@ -209,6 +225,7 @@ npm start                   # serves on http://localhost:3000
 2. Click **Log in with Spotify** (the **Key Calculator** works without logging in)
 3. Open your **Library**, dig through crates by key / BPM / energy, build sets, and play tracks in-browser
 4. Open **Artwork Explorer** to browse your covers as a visual reference board
+5. Open **DiscoSearch** to browse every artist in your playlists and open their full discographies (connect SoundCloud from the account menu to include it)
 
 ---
 

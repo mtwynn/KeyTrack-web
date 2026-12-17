@@ -1,6 +1,7 @@
 import React from "react";
 import {
   Box,
+  Button,
   Collapse,
   CircularProgress,
   IconButton,
@@ -21,13 +22,14 @@ const ScLinearProgress = withStyles({
 // visible — and the analysis keeps running — even after the crate is closed.
 // Collapsed: spinner + done/total + %. Expanded (upward): a scrollable list of
 // the tracks still being analyzed. Hidden entirely when nothing is running.
-const ScAnalysisIndicator = ({ analysis, meta, progress, playerInset = 0 }) => {
+const ScAnalysisIndicator = ({ analysis, meta, progress, playerInset = 0, streams, onResume }) => {
   const [expanded, setExpanded] = React.useState(false);
 
   const total = (progress && progress.total) || 0;
   const done = Math.min((progress && progress.done) || 0, total);
   // Nothing analyzing → render nothing.
   if (total === 0) return null;
+  const paused = !!(streams && streams.paused);
 
   const pct = total ? Math.round((done / total) * 100) : 0;
   const pending = Object.keys(meta || {})
@@ -92,10 +94,29 @@ const ScAnalysisIndicator = ({ analysis, meta, progress, playerInset = 0 }) => {
           cursor: "pointer",
         }}
       >
-        <CircularProgress size={16} style={{ color: "#ff5500" }} />
+        <CircularProgress
+          size={16}
+          variant={paused ? "determinate" : "indeterminate"}
+          value={paused ? pct : undefined}
+          style={{ color: "#ff5500" }}
+        />
         <Typography variant="caption" style={{ flex: 1, fontWeight: 600 }}>
-          Analyzing SoundCloud… {done}/{total} ({pct}%)
+          {paused
+            ? `Paused at ${streams.used.toLocaleString()} / ${streams.cap.toLocaleString()} streams today`
+            : `Analyzing SoundCloud… ${done}/${total} (${pct}%)`}
         </Typography>
+        {paused && (
+          <Button
+            size="small"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (onResume) onResume();
+            }}
+            style={{ color: "#ff5500", textTransform: "none", minWidth: 0, fontWeight: 700 }}
+          >
+            Resume
+          </Button>
+        )}
         <IconButton size="small" aria-label={expanded ? "collapse" : "expand"}>
           {expanded ? <ExpandMore fontSize="small" /> : <ExpandLess fontSize="small" />}
         </IconButton>

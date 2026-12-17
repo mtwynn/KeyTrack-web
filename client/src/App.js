@@ -73,6 +73,11 @@ import KeyCalculator from './utils/KeyCalculator';
 import SpotifyPlayer from 'react-spotify-web-playback';
 import SpotifyIcon from './components/SpotifyIcon';
 import ArtworkExplorer from './components/ArtworkExplorer/ArtworkExplorer';
+import DiscoSearch from './components/DiscoSearch/DiscoSearch';
+import { DiscoProvider } from './components/DiscoSearch/DiscoContext';
+import { DiscoCrateHost } from './components/DiscoSearch/DiscoCrate';
+import { DiscoReviewHost } from './components/DiscoSearch/ReviewQueue';
+import DiscoNavIcon from './components/DiscoSearch/DiscoNavIcon';
 import { repairArtworkCacheDamage } from './utils/artworkIndex';
 import { spotifyRetry } from './utils/spotifyLimiter';
 import { scWidgetSrc, scTrackUrl, loadScWidgetApi } from './utils/soundcloudCrates';
@@ -115,6 +120,11 @@ let refreshTokenEndpoint = `${backendBase}/refresh_token`;
 // Backend base for the SoundCloud OAuth + proxy routes.
 let soundcloudBackend = backendBase;
 let soundcloudLoginEndpoint = `${backendBase}/soundcloud/login?return_to=${returnTo}`;
+
+// DiscoSearch's lookups (SoundCloud accounts, MusicBrainz, Wikidata). Defaults
+// to the same backend; REACT_APP_DISCO_API lets a local dev server try new
+// routes on a local backend while sign-in still goes through the deployed one.
+const discoApi = process.env.REACT_APP_DISCO_API || backendBase;
 
 // Refresh the access token this many ms before it actually expires, so API
 // calls never hit a window where the token is dead.
@@ -359,6 +369,8 @@ class App extends React.Component {
       // Artwork Explorer: browse every cover in the library as a visual
       // reference board. Lazily mounted — it does real work on open.
       showArtwork: false,
+      // DiscoSearch: every artist in your playlists and their discographies.
+      showDisco: false,
       // Library view filter driven by the "Favorites" sidebar item.
       favoritesOnly: false,
       // KeyTrack setting: hide likely DJ sets/mixes (>~6min) from SoundCloud
@@ -423,6 +435,7 @@ class App extends React.Component {
     this.openLibrary = this.openLibrary.bind(this);
     this.openFavorites = this.openFavorites.bind(this);
     this.openArtworkExplorer = this.openArtworkExplorer.bind(this);
+    this.openDiscoSearch = this.openDiscoSearch.bind(this);
     this.updatePlayer = this.updatePlayer.bind(this);
     this.playSoundcloudTrack = this.playSoundcloudTrack.bind(this);
     this.refreshAccessToken = this.refreshAccessToken.bind(this);
@@ -715,6 +728,7 @@ class App extends React.Component {
       showHiddenCrates: true,
       favoritesOnly: false,
       showArtwork: false,
+      showDisco: false,
     });
   }
 
@@ -731,6 +745,23 @@ class App extends React.Component {
     }
     this.setState({
       showArtwork: true,
+      showDisco: false,
+      showPlaylists: false,
+      showHiddenCrates: false,
+      favoritesOnly: false,
+    });
+  }
+
+  // Sidebar "DiscoSearch". Builds its artist index from the playlist list, so
+  // it loads the library first like Artwork Explorer does.
+  async openDiscoSearch() {
+    this.setState({ drawerOpen: false, navDrawerOpen: false });
+    if (!this.state.pllibrary) {
+      await this.getUserPlaylists();
+    }
+    this.setState({
+      showDisco: true,
+      showArtwork: false,
       showPlaylists: false,
       showHiddenCrates: false,
       favoritesOnly: false,
@@ -854,6 +885,7 @@ class App extends React.Component {
       favoritesOnly: false,
       showHiddenCrates: false,
       showArtwork: false,
+      showDisco: false,
     });
   }
 
@@ -868,6 +900,7 @@ class App extends React.Component {
       favoritesOnly: true,
       showHiddenCrates: false,
       showArtwork: false,
+      showDisco: false,
     });
   }
 
@@ -1115,6 +1148,13 @@ class App extends React.Component {
           !this.state.showHiddenCrates,
       },
       {
+        key: 'disco',
+        icon: <DiscoNavIcon />,
+        label: 'DiscoSearch',
+        onClick: this.openDiscoSearch,
+        active: this.state.showDisco,
+      },
+      {
         key: 'keycalc',
         icon: <Tune />,
         label: 'Key Calculator',
@@ -1312,7 +1352,9 @@ class App extends React.Component {
           </Drawer>
 
           <Box style={{ flex: 1, minWidth: 0 }}>
-            {this.state.showArtwork ? (
+            {this.state.showDisco ? (
+              <DiscoSearch bottomInset={this.state.playerHeight} />
+            ) : this.state.showArtwork ? (
               <ArtworkExplorer
                 spotifyWebApi={spotifyWebApi}
                 spotifyRetry={spotifyRetry}
@@ -1574,6 +1616,16 @@ class App extends React.Component {
             onRefreshToken={this.refreshSoundcloudToken}
             playerInset={this.state.playerHeight}
           >
+          <DiscoProvider
+            spotifyWebApi={spotifyWebApi}
+            spotifyRetry={spotifyRetry}
+            playlists={this.state.pllibrary}
+            userId={this.state.user_id}
+            soundcloud={this.state.soundcloud}
+            discoApi={discoApi}
+            onRefreshSoundcloud={this.refreshSoundcloudToken}
+            hideSets={this.state.disableScSets}
+          >
           {loggedIn ? (
             <>
               {this.renderHome(version)}
@@ -1694,6 +1746,24 @@ class App extends React.Component {
             // (updatePlayer), and playing another SC track just swaps.
             <ScBottomPlayer track={this.state.scNowPlaying} />
           )}
+
+          {/* DiscoSearch crates and the link review queue open over any view,
+              including a Library crate (artist names link to them). */}
+          {loggedIn && (
+            <DiscoCrateHost
+              token={this.state.access_token}
+              userId={this.state.user_id}
+              updatePlayer={this.updatePlayer}
+              onPlaySoundcloud={this.playSoundcloudTrack}
+              onAddToSet={this.addToSet}
+              onOpenSet={this.openSet}
+              setCount={this.state.set.length}
+              bottomInset={this.state.playerHeight}
+              hideSets={this.state.disableScSets}
+            />
+          )}
+          {loggedIn && <DiscoReviewHost />}
+          </DiscoProvider>
           </ScAnalysisProvider>
         </div>
       </ThemeProvider>

@@ -16,6 +16,8 @@ const ScAnalysisContext = React.createContext({
   analysis: {},
   enqueue: () => {},
   enqueueAll: () => {},
+  streams: null,
+  resumeAnalysis: () => {},
 });
 
 export function useScAnalysis() {
@@ -40,14 +42,14 @@ export function ScAnalysisProvider({
     [connected, token, backend, onRefreshToken]
   );
 
-  const { analysis, enqueue, enqueueAll, setBpmOverride, meta, progress } =
+  const { analysis, enqueue, enqueueAll, setBpmOverride, meta, progress, streams, resume } =
     useScAnalysisQueue(scFetch);
 
   // Only the enqueue API + analysis map go through context; identities are
   // stable, so consumers only re-render when `analysis` actually changes.
   const value = React.useMemo(
-    () => ({ analysis, enqueue, enqueueAll, setBpmOverride }),
-    [analysis, enqueue, enqueueAll, setBpmOverride]
+    () => ({ analysis, enqueue, enqueueAll, setBpmOverride, streams, resumeAnalysis: resume }),
+    [analysis, enqueue, enqueueAll, setBpmOverride, streams, resume]
   );
 
   return (
@@ -58,6 +60,8 @@ export function ScAnalysisProvider({
         meta={meta}
         progress={progress}
         playerInset={playerInset}
+        streams={streams}
+        onResume={resume}
       />
     </ScAnalysisContext.Provider>
   );

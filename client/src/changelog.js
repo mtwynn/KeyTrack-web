@@ -1,5 +1,43 @@
 const changelog = [
   {
+    version: "1.28.0",
+    date: "12/16/26",
+    changes: [
+      {
+        type: "feature",
+        desc: "DiscoSearch: every artist credited in your playlists — the Spotify playlists you own or collaborate on, Liked Songs, and your SoundCloud playlists, likes and reposts — grouped by genre with your favorites on top. Search by name, genre or subgenre, and select artists across genres to open them together.",
+      },
+      {
+        type: "feature",
+        desc: "Open an artist for their whole discography from Spotify and SoundCloud in one crate: albums, singles and features plus every SoundCloud upload. Tracks are tagged Original, Remix, VIP, Flip, Bootleg, Edit, Extended or Mashup and checked against your library, and other producers' edits and bootlegs of the artist are one toggle away.",
+      },
+      {
+        type: "feature",
+        desc: "Spotify artists link to their SoundCloud accounts on their own when MusicBrainz, Wikidata, their SoundCloud profile or a recording in both libraries confirms it. Anything less certain waits in a quick review queue, and you can paste a profile, search SoundCloud, or mark an artist as not on SoundCloud.",
+      },
+      {
+        type: "feature",
+        desc: "Star artists to follow their new releases: the newest leads DiscoSearch, the rest line up in a timeline, and the sidebar shows how many are waiting.",
+      },
+      {
+        type: "feature",
+        desc: "Artist names in any crate open that artist's discography.",
+      },
+      {
+        type: "improvement",
+        desc: "SoundCloud analysis pauses at 90% of the day's stream allowance until you resume it, and DiscoSearch crates show how much of today's allowance is used.",
+      },
+      {
+        type: "improvement",
+        desc: "No more sideways scrolling on phones: crate tables fit the screen, pagination wraps onto a second line, and crate filters start collapsed on phones as intended.",
+      },
+      {
+        type: "bugfix",
+        desc: "Tracks added from Recommendations now show up in the open crate right away instead of after changing a filter.",
+      },
+    ],
+  },
+  {
     version: "1.27.0",
     date: "08/08/26",
     changes: [

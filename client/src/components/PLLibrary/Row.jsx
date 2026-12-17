@@ -16,9 +16,12 @@ import { formatReleaseDate } from "../../utils/release";
 import { SpotifyIcon, SoundcloudIcon } from "../BrandIcons";
 import BpmOverride from "./BpmOverride";
 import TrackEditor from "./TrackEditor";
+import ArtistNames from "../DiscoSearch/ArtistNames";
 
 let Row = (props) => {
   const { item } = props;
+  // Extra track details a crate can add next to and under the title.
+  const adorn = props.rowAdornment ? props.rowAdornment(item) : null;
 
   // Key/Camelot info for this track, computed once. Spotify's audio-features
   // `key` can be -1 (no key detected), so KeyMap[key] may be undefined — guard
@@ -212,10 +215,14 @@ let Row = (props) => {
             {addButton}
           </div>
         )}
-        <div style={{ fontWeight: "bold" }}>{item.track.name}</div>
+        <div style={{ fontWeight: "bold" }}>
+          {item.track.name}
+          {adorn && adorn.inline}
+        </div>
+        {adorn && adorn.below}
         {props.isMobile && (
           <div style={{ fontSize: "0.875rem", color: "#666", marginTop: "4px" }}>
-            {item.track.artists.map((artist) => artist.name).join(", ")}
+            <ArtistNames artists={item.track.artists} />
             {" · "}
             {formatReleaseDate(item.track)}
           </div>
@@ -223,7 +230,7 @@ let Row = (props) => {
       </TableCell>
       {!props.isMobile && (
         <TableCell>
-          {item.track.artists.map((artist) => artist.name).join(", ")}
+          <ArtistNames artists={item.track.artists} />
         </TableCell>
       )}
       <TableCell>

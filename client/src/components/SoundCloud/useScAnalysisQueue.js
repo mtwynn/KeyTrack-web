@@ -2,6 +2,46 @@ import React from "react";
 import { getScAnalysis, getScAnalysisBulk, saveScAnalysis, saveScBpmOverride } from "../../utils/scAnalysis";
 import { isLikelySet } from "../../utils/soundcloudCrates";
 
+// SoundCloud allows an app roughly 1,500 streams a day, and analysis is the
+// only thing that streams. The queue pauses at 90% so one big crate can't use
+// up the day; Resume continues to the cap, and a second Resume past it.
+export const STREAM_CAP = 1500;
+const STREAMS_PREFIX = "keytrack_sc_streams_";
+const dayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+};
+const streamsKey = () => `${STREAMS_PREFIX}${dayKey()}`;
+const resumeKey = () => `${STREAMS_PREFIX}resume_${dayKey()}`;
+const readInt = (k) => {
+  try {
+    return parseInt(window.localStorage.getItem(k) || "0", 10) || 0;
+  } catch (e) {
+    return 0;
+  }
+};
+const writeInt = (k, n) => {
+  try {
+    window.localStorage.setItem(k, String(n));
+  } catch (e) {
+    // private mode: the guard just doesn't persist across reloads
+  }
+};
+export const streamsToday = () => readInt(streamsKey());
+const streamLimit = () => {
+  const resumes = readInt(resumeKey());
+  return resumes >= 2 ? Infinity : resumes === 1 ? STREAM_CAP : Math.floor(STREAM_CAP * 0.9);
+};
+// Drop counters from earlier days.
+try {
+  const keep = new Set([streamsKey(), resumeKey()]);
+  Object.keys(window.localStorage)
+    .filter((k) => k.startsWith(STREAMS_PREFIX) && !keep.has(k))
+    .forEach((k) => window.localStorage.removeItem(k));
+} catch (e) {
+  // ignore
+}
+
 // A single-worker FIFO queue that lazily computes our key/BPM for SoundCloud
 // tracks (SoundCloud has none). Enqueuing never blocks playback; results fill
 // in live and cache to Firestore so a track is only ever analyzed once for the
@@ -25,11 +65,14 @@ export function useScAnalysisQueue(scFetch) {
   const totalRef = React.useRef(0);
   const doneRef = React.useRef(0);
   const [progress, setProgress] = React.useState({ done: 0, total: 0 });
+  const [streamsUsed, setStreamsUsed] = React.useState(streamsToday);
+  const [paused, setPaused] = React.useState(false);
+  const pausedRef = React.useRef(false);
 
   const trackUrn = (t) => t.urn || String(t.id);
 
   const processQueue = React.useCallback(() => {
-    if (processingRef.current) return;
+    if (processingRef.current || pausedRef.current) return;
     processingRef.current = true;
     (async () => {
       while (queueRef.current.length) {
@@ -37,6 +80,15 @@ export function useScAnalysisQueue(scFetch) {
         const urn = trackUrn(t);
         let result = await getScAnalysis(urn); // shared cache first
         if (!result) {
+          if (streamsToday() >= streamLimit()) {
+            // Out of today's budget: keep the track queued until Resume.
+            queueRef.current.unshift(t);
+            pausedRef.current = true;
+            setPaused(true);
+            break;
+          }
+          writeInt(streamsKey(), streamsToday() + 1);
+          setStreamsUsed(streamsToday());
           try {
             const tid = t.id || t.urn;
             result = await scFetch(
@@ -76,12 +128,21 @@ export function useScAnalysisQueue(scFetch) {
         }
       }
       processingRef.current = false;
+      // Paused runs keep their counter so the indicator can show where it stopped.
+      if (pausedRef.current) return;
       // Run drained — reset the counter so the next batch starts at 0/0.
       totalRef.current = 0;
       doneRef.current = 0;
       setProgress({ done: 0, total: 0 });
     })();
   }, [scFetch]);
+
+  const resume = React.useCallback(() => {
+    writeInt(resumeKey(), readInt(resumeKey()) + 1);
+    pausedRef.current = false;
+    setPaused(false);
+    processQueue();
+  }, [processQueue]);
 
   const enqueue = React.useCallback(
     (t) => {
@@ -168,5 +229,19 @@ export function useScAnalysisQueue(scFetch) {
     saveScBpmOverride(urn, bpm);
   }, []);
 
-  return { analysis, enqueue, enqueueAll, setBpmOverride, meta: metaRef.current, progress };
+  const streams = React.useMemo(
+    () => ({ used: streamsUsed, cap: STREAM_CAP, paused }),
+    [streamsUsed, paused]
+  );
+
+  return {
+    analysis,
+    enqueue,
+    enqueueAll,
+    setBpmOverride,
+    meta: metaRef.current,
+    progress,
+    streams,
+    resume,
+  };
 }

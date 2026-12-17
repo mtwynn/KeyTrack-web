@@ -77,6 +77,7 @@ import {
   isLikelySet,
 } from "../../utils/soundcloudCrates";
 import { idbGet, idbSet } from "../../utils/crateStore";
+import { GENRES } from "../../utils/disco/genres";
 import {
   breakerWaitMs,
   note429,
@@ -267,6 +268,15 @@ const useStyles = makeStyles((theme) => ({
     padding: theme.spacing(0.5, 1),
     borderTop: "1px solid rgba(128,128,128,0.15)",
   },
+  // Crate pagination wraps onto a second line on narrow screens instead of
+  // scrolling sideways.
+  pagerToolbar: {
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+  },
+  pagerSpacer: {
+    display: "none",
+  },
 }));
 
 // Spotify returns playlist descriptions containing HTML entities and anchor
@@ -284,31 +294,6 @@ function cleanDescription(desc) {
   }
   return text.trim();
 }
-
-const GENRES = [
-  "House",
-  "Tech House",
-  "Deep House",
-  "Bass House",
-  "Progressive House",
-  "Techno",
-  "Trance",
-  "Dubstep",
-  "Melodic Dubstep",
-  "Drum & Bass",
-  "Trap",
-  "Future Bass",
-  "Hardstyle",
-  "Electro",
-  "Hip-Hop",
-  "Pop",
-  "R&B",
-  "Rock",
-  "Indie",
-  "Ambient",
-  "Lo-Fi",
-  "Other",
-];
 
 // A crate normalized to a source-agnostic shape so the grid, search, sort,
 // folders, selection and metadata can treat every crate the same — the
@@ -1876,6 +1861,7 @@ let PLLibrary = (props) => {
           }}
           rowsPerPageOptions={[12, 24, 48]}
           labelRowsPerPage="Crates per page"
+          classes={{ toolbar: classes.pagerToolbar, spacer: classes.pagerSpacer }}
         />
       )}
 

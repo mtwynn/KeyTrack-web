@@ -517,6 +517,12 @@ const scRoute = (build) => (req, res) => {
   build(req, res, token);
 };
 
+// Optional ?limit= page size for list endpoints (SoundCloud allows up to 200).
+const scLimit = (req) => {
+  const n = parseInt(req.query.limit, 10);
+  return n >= 1 ? { limit: Math.min(200, n) } : {};
+};
+
 // The signed-in user + their crates (sets / liked tracks / reposts).
 app.get('/soundcloud/me', scRoute((req, res, t) => scApiGet(res, t, '/me')));
 app.get(
@@ -525,19 +531,49 @@ app.get(
 );
 app.get(
   '/soundcloud/me/likes/tracks',
-  scRoute((req, res, t) => scApiGet(res, t, '/me/likes/tracks'))
+  scRoute((req, res, t) => scApiGet(res, t, '/me/likes/tracks', scLimit(req)))
 );
 app.get(
   '/soundcloud/me/reposts',
-  scRoute((req, res, t) => scApiGet(res, t, '/me/reposts/tracks'))
+  scRoute((req, res, t) => scApiGet(res, t, '/me/reposts/tracks', scLimit(req)))
 );
 
 // Tracks inside one playlist/set.
 app.get(
   '/soundcloud/playlists/:urn/tracks',
   scRoute((req, res, t) =>
-    scApiGet(res, t, '/playlists/' + req.params.urn + '/tracks')
+    scApiGet(res, t, '/playlists/' + req.params.urn + '/tracks', scLimit(req))
   )
+);
+
+// DiscoSearch: one SoundCloud account, its uploads, the links on its profile,
+// and account search.
+const SC_USER_URN = /^(soundcloud:users:)?\d+$/;
+const scUserRoute = (suffix, query) =>
+  scRoute((req, res, t) => {
+    const urn = String(req.params.urn || '');
+    if (!SC_USER_URN.test(urn)) {
+      return res.status(400).send({ error: 'invalid_user_urn' });
+    }
+    scApiGet(res, t, '/users/' + urn + suffix, query ? query(req) : undefined);
+  });
+app.get('/soundcloud/users/:urn', scUserRoute(''));
+// Every upload, including Go+ previews and region-blocked tracks, so the
+// discography is complete even where a track can't be streamed.
+app.get(
+  '/soundcloud/users/:urn/tracks',
+  scUserRoute('/tracks', (req) =>
+    Object.assign({ access: 'playable,preview,blocked' }, scLimit(req))
+  )
+);
+app.get('/soundcloud/users/:urn/web-profiles', scUserRoute('/web-profiles'));
+app.get(
+  '/soundcloud/search/users',
+  scRoute((req, res, t) => {
+    const q = String(req.query.q || '').trim().slice(0, 100);
+    if (!q) return res.status(400).send({ error: 'q required' });
+    scApiGet(res, t, '/users', Object.assign({ q }, scLimit(req)));
+  })
 );
 
 // Search tracks (q + SoundCloud's native bpm/genre/tag filters).
@@ -550,7 +586,8 @@ app.get(
     if (req.query.tags) q.tags = req.query.tags;
     if (req.query.bpm_from) q['bpm[from]'] = req.query.bpm_from;
     if (req.query.bpm_to) q['bpm[to]'] = req.query.bpm_to;
-    scApiGet(res, t, '/tracks', q);
+    if (req.query.access === 'all') q.access = 'playable,preview,blocked';
+    scApiGet(res, t, '/tracks', Object.assign(q, scLimit(req)));
   })
 );
 
@@ -585,6 +622,198 @@ app.get(
     );
   })
 );
+
+// ---------------------------------------------------------------------------
+// DiscoSearch link lookups
+//
+// MusicBrainz and Wikidata record which Spotify and SoundCloud profiles belong
+// to the same artist. Both are public and need no token, but both ask for a
+// descriptive User-Agent, and MusicBrainz allows one request per second per
+// IP, so every MusicBrainz call shares one paced queue. Batches stay small
+// enough to finish inside Heroku's 30s request limit.
+// ---------------------------------------------------------------------------
+const DISCO_UA = 'KeyTrack/1.28 ( https://github.com/mtwynn/KeyTrack-web )';
+const MB_API = 'https://musicbrainz.org/ws/2';
+const MB_GAP_MS = 1100;
+const MB_MAX_URLS = 50;
+const MB_MAX_ARTISTS = 10;
+const MB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SPOTIFY_ARTIST_URL = /^https:\/\/open\.spotify\.com\/artist\/[0-9A-Za-z]{22}$/;
+const SOUNDCLOUD_PROFILE_URL = /^https:\/\/soundcloud\.com\/[a-z0-9_-]{1,64}$/;
+const SPOTIFY_ID = /^[0-9A-Za-z]{22}$/;
+const SC_SLUG = /^[a-z0-9_-]{1,64}$/;
+const WIKIDATA_SPARQL = 'https://query.wikidata.org/sparql';
+const WD_MAX_IDS = 300;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const requestJson = (opts) =>
+  new Promise((resolve) => {
+    request(
+      Object.assign({ json: true, timeout: 20000 }, opts, {
+        headers: Object.assign(
+          { 'User-Agent': DISCO_UA, accept: 'application/json' },
+          opts.headers
+        ),
+      }),
+      (error, response, body) =>
+        resolve({ error, status: response ? response.statusCode : 0, body })
+    );
+  });
+
+let mbChain = Promise.resolve();
+let mbLastAt = 0;
+const mbGet = (path, qs) => {
+  const run = async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const wait = mbLastAt + MB_GAP_MS - Date.now();
+      if (wait > 0) await sleep(wait);
+      mbLastAt = Date.now();
+      const r = await requestJson({
+        method: 'GET',
+        url: MB_API + path,
+        qs: Object.assign({ fmt: 'json' }, qs),
+        useQuerystring: true,
+      });
+      if (r.status !== 503) return r;
+      await sleep(1500 * (attempt + 1));
+    }
+    return { status: 503, body: null };
+  };
+  const next = mbChain.then(run, run);
+  mbChain = next.catch(() => {});
+  return next;
+};
+
+const uniqueStrings = (list) =>
+  Array.from(new Set((Array.isArray(list) ? list : []).map((v) => String(v))));
+
+// Which MusicBrainz artists own these Spotify artist / SoundCloud profile URLs.
+app.post('/discosearch/mb/urls', async (req, res) => {
+  const urls = uniqueStrings(req.body && req.body.urls);
+  if (
+    !urls.length ||
+    urls.length > MB_MAX_URLS ||
+    !urls.every((u) => SPOTIFY_ARTIST_URL.test(u) || SOUNDCLOUD_PROFILE_URL.test(u))
+  ) {
+    return res.status(400).send({ error: 'expected_profile_urls', max: MB_MAX_URLS });
+  }
+  try {
+    const r = await mbGet('/url', {
+      resource: urls.length === 1 ? urls[0] : urls,
+      inc: 'artist-rels',
+    });
+    // One resource answers with the url object itself (404 when unknown);
+    // several answer with { urls: [...] } listing only the known ones.
+    if (r.status === 404) return res.send({ results: [] });
+    if (r.status !== 200 || !r.body) {
+      return res.status(502).send({ error: 'musicbrainz_unavailable', status: r.status });
+    }
+    const list = Array.isArray(r.body.urls) ? r.body.urls : [r.body];
+    const results = list
+      .filter((u) => u && u.resource)
+      .map((u) => ({
+        url: u.resource,
+        artists: (u.relations || [])
+          .filter((rel) => rel && rel.artist && !rel.ended)
+          .map((rel) => ({ id: rel.artist.id, name: rel.artist.name })),
+      }));
+    res.send({ results });
+  } catch (e) {
+    console.error('MusicBrainz url lookup failed', e);
+    res.status(502).send({ error: 'musicbrainz_unavailable' });
+  }
+});
+
+// MusicBrainz artists with their profile links and genres.
+app.post('/discosearch/mb/artists', async (req, res) => {
+  const mbids = uniqueStrings(req.body && req.body.mbids);
+  if (!mbids.length || mbids.length > MB_MAX_ARTISTS || !mbids.every((id) => MB_ID.test(id))) {
+    return res.status(400).send({ error: 'expected_mbids', max: MB_MAX_ARTISTS });
+  }
+  try {
+    const artists = [];
+    const missing = [];
+    for (const id of mbids) {
+      const r = await mbGet('/artist/' + id, { inc: 'url-rels genres' });
+      if (r.status === 404) {
+        missing.push(id);
+        continue;
+      }
+      if (r.status !== 200 || !r.body) {
+        return res.status(502).send({ error: 'musicbrainz_unavailable', status: r.status });
+      }
+      artists.push({
+        id: r.body.id,
+        name: r.body.name,
+        genres: (r.body.genres || []).map((g) => ({ name: g.name, count: g.count || 0 })),
+        urls: (r.body.relations || [])
+          .filter((rel) => rel && rel.url && rel.url.resource && !rel.ended)
+          .map((rel) => ({ type: rel.type, url: rel.url.resource })),
+      });
+    }
+    res.send({ artists, missing });
+  } catch (e) {
+    console.error('MusicBrainz artist lookup failed', e);
+    res.status(502).send({ error: 'musicbrainz_unavailable' });
+  }
+});
+
+// Wikidata items that carry a Spotify artist ID (P1902) and/or a SoundCloud
+// ID (P3040), looked up from either side.
+app.post('/discosearch/wikidata', async (req, res) => {
+  const body = req.body || {};
+  const spotifyIds = uniqueStrings(body.spotifyIds);
+  const slugs = uniqueStrings(body.soundcloudSlugs).map((s) => s.toLowerCase());
+  if (
+    (!spotifyIds.length && !slugs.length) ||
+    spotifyIds.length > WD_MAX_IDS ||
+    slugs.length > WD_MAX_IDS ||
+    !spotifyIds.every((id) => SPOTIFY_ID.test(id)) ||
+    !slugs.every((s) => SC_SLUG.test(s))
+  ) {
+    return res.status(400).send({ error: 'expected_ids', max: WD_MAX_IDS });
+  }
+  // Values are validated against strict patterns above, so quoting is safe.
+  const literal = (v) => '"' + v + '"';
+  const blocks = [];
+  if (spotifyIds.length) {
+    blocks.push(
+      '{ VALUES ?sp { ' + spotifyIds.map(literal).join(' ') + ' } ' +
+        '?item wdt:P1902 ?sp . OPTIONAL { ?item wdt:P3040 ?sc . } }'
+    );
+  }
+  if (slugs.length) {
+    blocks.push(
+      '{ VALUES ?sc { ' + slugs.map(literal).join(' ') + ' } ' +
+        '?item wdt:P3040 ?sc . OPTIONAL { ?item wdt:P1902 ?sp . } }'
+    );
+  }
+  const query = 'SELECT ?item ?sp ?sc WHERE { ' + blocks.join(' UNION ') + ' }';
+  try {
+    const r = await requestJson({
+      method: 'POST',
+      url: WIKIDATA_SPARQL,
+      form: { query, format: 'json' },
+      headers: { accept: 'application/sparql-results+json' },
+      timeout: 25000,
+    });
+    const bindings = r.body && r.body.results && r.body.results.bindings;
+    if (r.status !== 200 || !Array.isArray(bindings)) {
+      return res.status(502).send({ error: 'wikidata_unavailable', status: r.status });
+    }
+    const value = (b, k) => (b[k] && b[k].value) || null;
+    const pairs = bindings.map((b) => ({
+      item: String(value(b, 'item') || '').replace(/^.*\//, ''),
+      spotifyId: value(b, 'sp'),
+      soundcloudSlug: value(b, 'sc') && value(b, 'sc').toLowerCase(),
+    }));
+    res.send({ pairs });
+  } catch (e) {
+    console.error('Wikidata lookup failed', e);
+    res.status(502).send({ error: 'wikidata_unavailable' });
+  }
+});
 
 // ---------------------------------------------------------------------------
 // SoundCloud key/BPM analysis

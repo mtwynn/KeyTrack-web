@@ -31,7 +31,7 @@ import {
 } from "@material-ui/core";
 
 import { useTheme } from "@material-ui/core/styles";
-import { ArrowUpward, Close, Search, Delete, DonutLarge, FilterList, ExpandMore, ExpandLess, QueueMusic, Equalizer, ChevronLeft, ChevronRight } from "@material-ui/icons";
+import { ArrowBack, ArrowUpward, Close, Search, Delete, DonutLarge, FilterList, ExpandMore, ExpandLess, QueueMusic, Equalizer, ChevronLeft, ChevronRight } from "@material-ui/icons";
 import Spotify from "spotify-web-api-js";
 
 import { initializeApp } from "firebase/app";
@@ -240,6 +240,15 @@ const useStyles = makeStyles((theme) => ({
     margin: theme.spacing(1),
     color: "white",
   },
+  // Pagination wraps onto a second line on narrow screens instead of
+  // scrolling sideways.
+  pagerToolbar: {
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+  },
+  pagerSpacer: {
+    display: "none",
+  },
 }));
 
 const StyledTableCell = withStyles((theme) => ({
@@ -269,9 +278,11 @@ const HeadSortLabel = withStyles({
 let Playlist = (props) => {
   const classes = useStyles();
   const theme = useTheme();
-  const fullScreen = useMediaQuery(theme.breakpoints.down("xl"));
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const isTablet = useMediaQuery(theme.breakpoints.down("md"));
+  // noSsr: know the screen size on the first render, so phone-only defaults
+  // (filters collapsed) apply from the start.
+  const fullScreen = useMediaQuery(theme.breakpoints.down("xl"), { noSsr: true });
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"), { noSsr: true });
+  const isTablet = useMediaQuery(theme.breakpoints.down("md"), { noSsr: true });
   const allItems = props.playlist;
 
   // Spotify chord loops (computed client-side from /audio-analysis, cached).
@@ -292,8 +303,12 @@ let Playlist = (props) => {
   const [maxBpm, setMaxBpm] = React.useState("");
   const [minYear, setMinYear] = React.useState("");
   const [maxYear, setMaxYear] = React.useState("");
-  const [sortBy, setSortBy] = React.useState("key");
-  const [sortDir, setSortDir] = React.useState("asc");
+  const [sortBy, setSortBy] = React.useState(
+    (props.initialSort && props.initialSort.by) || "key"
+  );
+  const [sortDir, setSortDir] = React.useState(
+    (props.initialSort && props.initialSort.dir) || "asc"
+  );
   const [energyFilter, setEnergyFilter] = React.useState("any");
   const [showDNA, setShowDNA] = React.useState(false);
   const [showFilters, setShowFilters] = React.useState(!isMobile); // Collapsed on mobile by default
@@ -603,7 +618,9 @@ let Playlist = (props) => {
       );
     }
     // `wheel` only changes the displayed notation, not which tracks match.
-  }, [search, keyFilter, minBpm, maxBpm, minYear, maxYear, energyFilter]);
+    // `allItems` re-runs the filters when the crate's tracks change while it's
+    // open (added recommendations, a discography that finishes loading).
+  }, [allItems, search, keyFilter, minBpm, maxBpm, minYear, maxYear, energyFilter]);
 
   const handleFilterChange = (event, type) => {
     const {
@@ -664,6 +681,61 @@ let Playlist = (props) => {
   const hideEnergy = !hasSP;
   const backToTopBg = headerBg || "#1ED760";
 
+  const titleBarHeight = isMobile ? 56 : 64;
+  const titleToolbar = (
+    <Toolbar style={{ 
+      minHeight: `${titleBarHeight}px`,
+      // 12px on phones lines the edge icon buttons (-12px margins) up with
+      // the screen edge instead of 4px past it.
+      padding: isMobile ? theme.spacing(0, 1.5) : theme.spacing(0, 2)
+    }}>
+      {props.onBack && (
+        <IconButton
+          color="inherit"
+          onClick={props.onBack}
+          aria-label="back"
+          edge="start"
+        >
+          <ArrowBack />
+        </IconButton>
+      )}
+      {isMobile && (
+        <IconButton
+          color="inherit"
+          onClick={() => setShowFilters(!showFilters)}
+          aria-label="toggle filters"
+          edge={props.onBack ? false : "start"}
+        >
+          {showFilters ? <ExpandLess /> : <FilterList />}
+        </IconButton>
+      )}
+      <Typography 
+        variant={isMobile ? "subtitle1" : "h6"} 
+        className={classes.title}
+        style={{ 
+          flex: 1,
+          fontSize: isMobile ? '1rem' : '1.25rem',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap'
+        }}
+      >
+        {props.playlistName}
+      </Typography>
+      {/* Combined-view only: SoundCloud analysis progress (undefined for
+          a Spotify-only playlist, so nothing renders). */}
+      {props.combinedStatus}
+      <IconButton
+        edge="end"
+        color="inherit"
+        onClick={props.handlePlaylistClose}
+        aria-label="close"
+      >
+        <Close />
+      </IconButton>
+    </Toolbar>
+  );
+
   return (
     <div className="m-div">
       <Dialog
@@ -671,46 +743,18 @@ let Playlist = (props) => {
         open={props.open}
         onClose={props.handlePlaylistClose}
       >
-        <AppBar className={classes.appBar}>
-          <Toolbar style={{ 
-            minHeight: isMobile ? '56px' : '64px',
-            padding: isMobile ? theme.spacing(0, 1) : theme.spacing(0, 2)
-          }}>
-            {isMobile && (
-              <IconButton
-                color="inherit"
-                onClick={() => setShowFilters(!showFilters)}
-                aria-label="toggle filters"
-                edge="start"
-              >
-                {showFilters ? <ExpandLess /> : <FilterList />}
-              </IconButton>
-            )}
-            <Typography 
-              variant={isMobile ? "subtitle1" : "h6"} 
-              className={classes.title}
-              style={{ 
-                flex: 1,
-                fontSize: isMobile ? '1rem' : '1.25rem',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              {props.playlistName}
-            </Typography>
-            {/* Combined-view only: SoundCloud analysis progress (undefined for
-                a Spotify-only playlist, so nothing renders). */}
-            {props.combinedStatus}
-            <IconButton
-              edge="end"
-              color="inherit"
-              onClick={props.handlePlaylistClose}
-              aria-label="close"
-            >
-              <Close />
-            </IconButton>
-          </Toolbar>
+        {/* A crate with an artist header (DiscoSearch) splits the bar: the
+            title stays pinned, the header scrolls away, and the filters pin
+            right under the title. */}
+        {props.headerContent && (
+          <AppBar className={classes.appBar}>{titleToolbar}</AppBar>
+        )}
+        {props.headerContent}
+        <AppBar
+          className={classes.appBar}
+          style={props.headerContent ? { top: titleBarHeight } : undefined}
+        >
+          {!props.headerContent && titleToolbar}
           
           {/* Filters always show on desktop (force-open); the collapse toggle
               only applies on mobile. Without `!isMobile`, resizing mobile→desktop
@@ -965,6 +1009,7 @@ let Playlist = (props) => {
             </div>
           </Toolbar>
           </Collapse>
+          {props.toolbarExtra}
         </AppBar>
 
         <div style={{
@@ -972,7 +1017,8 @@ let Playlist = (props) => {
           // full-width "Back To Top" bar at the end of the list is never hidden
           // behind it — for either player, any height.
           paddingBottom: `${(props.bottomInset || 0) + (isMobile ? 40 : 24)}px`,
-          overflowX: isMobile ? "auto" : "visible",
+          // The table's phone layout fits the screen; it never scrolls sideways.
+          overflowX: "visible",
           overflowY: "visible"
         }}>
           <Box style={{ padding: "8px 16px" }}>
@@ -1023,6 +1069,7 @@ let Playlist = (props) => {
                 setPage(0);
               }}
               rowsPerPageOptions={[50, 100, 200]}
+              classes={{ toolbar: classes.pagerToolbar, spacer: classes.pagerSpacer }}
             />
           )}
           <Table>
@@ -1110,6 +1157,7 @@ let Playlist = (props) => {
                     onToggleAnchor={toggleHarmonicAnchor}
                     onAddToSet={handleAddToSet}
                     onOverrideBpm={props.onOverrideBpm}
+                    rowAdornment={props.rowAdornment}
                     setOverride={setOverride}
                     override={overridesById[item.track.id]}
                     scStatus={
