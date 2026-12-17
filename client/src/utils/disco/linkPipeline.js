@@ -47,8 +47,8 @@ const byAffinity = (a, b) => b.trackIds.size - a.trackIds.size || a.name.localeC
  * @param {string} o.discoApi base URL of the MusicBrainz / Wikidata routes
  * @param {number} [o.limit] only the top N Spotify artists by tracks in your library
  * @param {boolean} [o.force] ignore the weekly re-check window
- * @param {boolean} [o.record] remember which artists were checked (off for dry runs)
  * @returns {Promise<{autoLinks: Map, review: Map, names: Map, checked: string[], stats: object}>}
+ *   `checked` lists the artists to mark with markChecked() once the links are saved.
  */
 export async function runLinkPipeline({
   artists,
@@ -60,7 +60,6 @@ export async function runLinkPipeline({
   spotifyRetry,
   limit,
   force,
-  record = true,
   onProgress,
   cancelRef,
 }) {
@@ -430,8 +429,6 @@ export async function runLinkPipeline({
   const degraded = Object.entries(stats.failures).some(([pass, n]) => pass !== "details" && n >= MAX_FAILS);
   const checked =
     cancelled() || degraded ? [] : [...spTargets.map((a) => a.key), ...scOnly.map((a) => a.key)];
-  // A dry run leaves no re-check marks, so the real run still checks everyone.
-  if (record) checked.forEach((key) => checks.set(key, {}));
   await flush();
 
   const byEvidence = {};
@@ -450,6 +447,14 @@ export async function runLinkPipeline({
   stats.degraded = degraded;
 
   return { autoLinks, review, names, checked, stats };
+}
+
+/** Starts the weekly re-check window for these artists. */
+export async function markChecked(keys) {
+  if (!keys.length) return;
+  const checks = await openTable("link-checks");
+  keys.forEach((key) => checks.set(key, {}));
+  await checks.flush();
 }
 
 /** MusicBrainz genres for artists, from the cached lookups (no network). */

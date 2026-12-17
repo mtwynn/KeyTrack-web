@@ -15,8 +15,8 @@ import {
   scPaced,
   searchArtistsElsewhere,
 } from "../../utils/disco/discoData";
-import { fetchDiscoArtists, saveDiscoArtist, saveDiscoArtists } from "../../utils/disco/discoStore";
-import { cachedMbGenres, runLinkPipeline } from "../../utils/disco/linkPipeline";
+import { syncDiscoArtists, saveDiscoArtist, saveDiscoArtists } from "../../utils/disco/discoStore";
+import { cachedMbGenres, markChecked, runLinkPipeline } from "../../utils/disco/linkPipeline";
 import { parseSoundcloudSlug } from "../../utils/disco/names";
 import { scUserRef } from "../../utils/disco/artistIndex";
 import { fetchCrateMeta } from "../../utils/crateMeta";
@@ -92,7 +92,7 @@ export function DiscoProvider({
   React.useEffect(() => {
     if (!userId) return undefined;
     let alive = true;
-    Promise.all([fetchDiscoArtists(userId), readRecord("review", {})])
+    Promise.all([syncDiscoArtists(userId), readRecord("review", {})])
       .then(([docs, rv]) => {
         if (!alive) return;
         setStored(docs);
@@ -229,7 +229,6 @@ export function DiscoProvider({
           spotifyRetry: retry,
           limit: LINK_LIMIT,
           force,
-          record: !DRY_RUN,
           onProgress: (p) => setLinking(p),
           cancelRef: cancelRef.current,
         });
@@ -245,10 +244,23 @@ export function DiscoProvider({
           docs.set(key, { ...cur, ...partial });
           writes.push([key, partial]);
         });
+        // Show the links even if saving fails. Their artists stay due for a
+        // re-check, so the next run derives them again from cached evidence and
+        // retries the save. A dry run leaves no marks, so the real run checks all.
+        let saved = !DRY_RUN;
         if (writes.length) {
-          if (!DRY_RUN) await saveDiscoArtists(uid, writes);
           setStored(docs);
+          if (saved) {
+            saved = await saveDiscoArtists(uid, writes).then(
+              () => true,
+              (e) => {
+                console.warn("DiscoSearch: couldn't save links", e && e.message);
+                return false;
+              }
+            );
+          }
         }
+        if (saved) await markChecked(res.checked).catch(() => {});
         updateReview((prev) => {
           res.checked.forEach((key) => prev.delete(key));
           res.autoLinks.forEach((_, key) => prev.delete(key));

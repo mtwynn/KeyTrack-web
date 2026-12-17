@@ -12,6 +12,7 @@ import {
 } from "./linking";
 import { buildArtistViews, filterArtists, newReleases, weekBucket } from "./artistModel";
 import { dayMs, dropScCopies, mergeByRelease } from "./discoData";
+import { mergeArtistMirror } from "./discoCache";
 
 describe("track types", () => {
   it.each([
@@ -403,5 +404,39 @@ describe("artist views", () => {
     expect(weekBucket(new Date(2026, 11, 14, 9).getTime(), wed)).toBe("This week");
     expect(weekBucket(new Date(2026, 11, 13, 9).getTime(), wed)).toBe("Last week");
     expect(weekBucket(new Date(2026, 11, 6, 9).getTime(), wed)).toBe("Earlier");
+  });
+});
+
+describe("saved artists on this device", () => {
+  const at = (seconds, nanoseconds = 0) => ({ seconds, nanoseconds });
+
+  it("resumes after the newest server write, to the nanosecond", () => {
+    const m = mergeArtistMirror(null, [
+      { id: "sp:a", data: { name: "A", updatedAt: at(100, 5) } },
+      { id: "sp:b", data: { name: "B", updatedAt: at(100, 9) } },
+      { id: "sp:c", data: { name: "C", updatedAt: at(99, 999) } },
+    ]);
+    expect(m.since).toEqual({ s: 100, n: 9 });
+    expect(m.artists["sp:a"]).toEqual({ name: "A" });
+  });
+
+  it("replaces changed records, keeps the rest, and never moves back in time", () => {
+    const base = {
+      artists: { "sp:a": { name: "A", favorite: true, tags: ["x"] }, "sp:b": { name: "B" } },
+      since: { s: 200, n: 0 },
+    };
+    const m = mergeArtistMirror(base, [
+      { id: "sp:a", data: { name: "A", favorite: false, updatedAt: at(250) } },
+      { id: "sp:old", data: { name: "Old" } },
+    ]);
+    expect(m.artists["sp:a"]).toEqual({ name: "A", favorite: false });
+    expect(m.artists["sp:b"]).toEqual({ name: "B" });
+    expect(m.artists["sp:old"]).toEqual({ name: "Old" });
+    expect(m.since).toEqual({ s: 250, n: 0 });
+    expect(base.artists["sp:a"].favorite).toBe(true);
+    expect(mergeArtistMirror(m, [{ id: "sp:b", data: { name: "B", updatedAt: at(240) } }]).since).toEqual({
+      s: 250,
+      n: 0,
+    });
   });
 });
