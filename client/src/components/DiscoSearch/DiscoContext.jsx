@@ -199,7 +199,9 @@ export function DiscoProvider({
           artists: index.artists,
           isrcPairs: index.isrcPairs,
           stored: live.current.stored,
-          scFetch: sc,
+          // Always the current fetcher: a run outlasts SoundCloud's hour-long
+          // token, and the app refreshes it on its own schedule.
+          scFetch: (path) => live.current.scFetch(path),
           discoApi: api,
           spotifyWebApi: spApi,
           spotifyRetry: retry,

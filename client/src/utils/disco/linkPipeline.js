@@ -168,17 +168,21 @@ export async function runLinkPipeline({
     }
   };
 
+  // Artists whose evidence a failed lookup left incomplete stay due.
+  const incomplete = new Set();
+
   const profileIds = async (user) => {
     const hit = profiles.get(user.id, PROFILE_TTL);
     if (hit) return hit.spotifyIds;
     const urn = user.urn || `soundcloud:users:${user.id}`;
     const res = await scCall("profiles", `/soundcloud/users/${encodeURIComponent(urn)}/web-profiles`);
-    if (res === undefined) return [];
+    if (res === undefined) return null;
     const ids = res === null ? [] : spotifyIdsFromProfiles(res);
     profiles.set(user.id, { spotifyIds: ids });
     return ids;
   };
 
+  // The account at a SoundCloud URL: null when there's none, undefined when the lookup failed.
   const resolveSlug = async (slug) => {
     const hit = slugs.get(slug, SLUG_TTL);
     if (hit) return hit.user;
@@ -186,7 +190,7 @@ export async function runLinkPipeline({
       "resolve",
       `/soundcloud/resolve?url=${encodeURIComponent(soundcloudUrl(slug))}`
     );
-    if (res === undefined) return null;
+    if (res === undefined) return undefined;
     const user = res && res.kind === "user" && res.id != null ? scUserRef(res) : null;
     slugs.set(slug, { user });
     return user;
@@ -226,14 +230,22 @@ export async function runLinkPipeline({
 
   // Pass 2: links on SoundCloud profiles.
   const profileUsers = new Map();
-  instant.forEach((c) => profileUsers.set(String(c.user.id), c.user));
-  scOnly.forEach((a) => profileUsers.set(a.scUsers[0].id, a.scUsers[0]));
+  const profileKeys = new Map();
+  const addProfileUser = (user, key) => {
+    const id = String(user.id);
+    profileUsers.set(id, user);
+    if (!profileKeys.has(id)) profileKeys.set(id, new Set());
+    profileKeys.get(id).add(key);
+  };
+  instant.forEach((c) => addProfileUser(c.user, c.spKey));
+  scOnly.forEach((a) => addProfileUser(a.scUsers[0], a.key));
   let done = 0;
-  for (const user of profileUsers.values()) {
+  for (const [id, user] of profileUsers) {
     if (cancelled()) break;
     progress("SoundCloud profiles", done++, profileUsers.size);
     const ids = await profileIds(user);
-    ids.forEach((id) => pairFromSoundcloud(id, user, "profile", "profileLink", false));
+    if (ids === null) profileKeys.get(id).forEach((key) => incomplete.add(key));
+    (ids || []).forEach((sid) => pairFromSoundcloud(sid, user, "profile", "profileLink", false));
     await checkpoint();
   }
   progress("SoundCloud profiles", profileUsers.size, profileUsers.size);
@@ -301,6 +313,7 @@ export async function runLinkPipeline({
         const unambiguous = e.mbids.length === 1 && links.spotifyIds.length <= 1;
         for (const slug of links.slugs) {
           const user = await resolveSlug(slug);
+          if (user === undefined) incomplete.add(key);
           if (!user) continue;
           raw.push({
             spKey: key,
@@ -362,6 +375,7 @@ export async function runLinkPipeline({
     if (!e) continue;
     for (const p of e.pairs) {
       const user = await resolveSlug(p.slug);
+      if (user === undefined) incomplete.add(a.key);
       if (user) {
         raw.push({
           spKey: a.key,
@@ -414,13 +428,15 @@ export async function runLinkPipeline({
       hit = { users: listOf(res).filter((u) => u && u.id != null).map(scUserRef) };
       searches.set(q.toLowerCase(), hit);
     }
+    let lookupsOk = true;
     for (const c of searchCandidates(a, hit.users).slice(0, 3)) {
       const ids = await profileIds(c.user);
+      if (ids === null) lookupsOk = false;
       // A profile pointing at a different Spotify artist is someone else.
-      if (ids.length && !ids.includes(a.spotifyId)) continue;
-      raw.push({ ...c, evidence: ids.includes(a.spotifyId) ? ["exactName", "profile"] : ["exactName"] });
+      if (ids && ids.length && !ids.includes(a.spotifyId)) continue;
+      raw.push({ ...c, evidence: ids && ids.includes(a.spotifyId) ? ["exactName", "profile"] : ["exactName"] });
     }
-    searched.push(a.key);
+    if (lookupsOk) searched.push(a.key);
     await checkpoint();
   }
   progress("SoundCloud search", toSearch.length, toSearch.length);
@@ -470,6 +486,7 @@ export async function runLinkPipeline({
   const lost = (passes) => passes.some((p) => (stats.failures[p] || 0) >= MAX_FAILS);
   const keyToUrl = new Map(Array.from(urlToKey.entries()).map(([url, key]) => [key, url]));
   const evidenceDone = (a) => {
+    if (incomplete.has(a.key)) return false;
     const url = keyToUrl.get(a.key);
     const e = url && mbFresh(url);
     if (url && !(e && e.mbids.every((id) => mbArtists.get(id, MB_HIT_TTL)))) return false;

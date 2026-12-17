@@ -7,16 +7,20 @@ import axios from "axios";
 // token) it refreshes once via onRefreshToken and retries — mirroring the
 // Spotify session handling. Returns an async (path) => responseData.
 export function buildScFetch({ token, backend, onRefreshToken }) {
+  // A refreshed token replaces the old one for later calls too, so a caller
+  // that holds on to this fetcher doesn't refresh again on every request.
+  let current = token;
   return async function scFetch(path, retried = false) {
     try {
       const res = await axios.get(backend + path, {
-        headers: { Authorization: "OAuth " + token },
+        headers: { Authorization: "OAuth " + current },
       });
       return res.data;
     } catch (e) {
       if (e.response && e.response.status === 401 && !retried && onRefreshToken) {
         const fresh = await onRefreshToken();
         if (fresh) {
+          current = fresh;
           const res = await axios.get(backend + path, {
             headers: { Authorization: "OAuth " + fresh },
           });

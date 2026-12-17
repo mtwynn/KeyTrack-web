@@ -105,6 +105,38 @@ describe("linking runs", () => {
     expect(res.checked).not.toContain("sp:11");
   });
 
+  it("leaves an artist due when its SoundCloud account couldn't be looked up", async () => {
+    discoPost.mockImplementation(async (base, path, body) => {
+      if (path === "/discosearch/mb/urls") {
+        return { results: body.urls.map((url) => ({ url, artists: [{ id: `mb-${url.split("/").pop()}` }] })) };
+      }
+      if (path === "/discosearch/mb/artists") {
+        return {
+          artists: body.mbids.map((id) => ({
+            id,
+            name: "",
+            urls: [{ type: "soundcloud", url: `https://soundcloud.com/artist-${id.slice(3)}` }],
+            genres: [],
+          })),
+          missing: [],
+        };
+      }
+      return { pairs: [] };
+    });
+    scFetch.mockImplementation(async (path) => {
+      if (path.includes("artist-2")) throw Object.assign(new Error("SoundCloud is down"), { response: { status: 503 } });
+      if (path.startsWith("/soundcloud/resolve")) {
+        const n = decodeURIComponent(path).match(/artist-(\d+)/)[1];
+        return { kind: "user", id: 700 + Number(n), username: `Artist ${n}`, permalink: `artist-${n}` };
+      }
+      return scBackend(path);
+    });
+    const res = await run(library(3), new Map());
+    expect(res.autoLinks.get("sp:1")[0].user.id).toBe("701");
+    expect(res.autoLinks.has("sp:2")).toBe(false);
+    expect(res.checked.sort()).toEqual(["sp:1", "sp:3"]);
+  });
+
   it("keeps accounts already up for review when a run finds nothing new on them", async () => {
     const now = Date.now();
     const stored = new Map([
