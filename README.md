@@ -258,7 +258,7 @@ GEMINI_RPM=15    # free tier; raise to match your paid quota
 
 ## 🛠️ Tech stack
 
-**Frontend** — React (Create React App), Material-UI v4, `spotify-web-api-js`, `react-spotify-web-playback`, Firebase / Firestore (saved sets + crate metadata), deployed to **Netlify**.
+**Frontend** — React (Create React App), Material-UI v4, `spotify-web-api-js`, `react-spotify-web-playback`, Firebase / Firestore (saved sets, crate metadata, DiscoSearch artists), deployed to **Netlify**.
 
 **Backend** — Node.js + Express handling the Spotify OAuth flow, deployed to **Heroku** (auto-deploys on merge to `master`).
 

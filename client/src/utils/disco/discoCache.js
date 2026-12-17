@@ -41,6 +41,28 @@ export async function openTable(key) {
   };
 }
 
+// Saved artists (Firestore Users/{uid}/discoArtists), mirrored on this device so
+// a page load reads only the records changed since the last one. `since` is the
+// newest server `updatedAt` seen, as { s, n } (seconds, nanoseconds).
+export const artistMirrorKey = (uid) => `artists:${uid}`;
+
+const stampOf = (ts) =>
+  ts && typeof ts.seconds === "number" ? { s: ts.seconds, n: ts.nanoseconds || 0 } : null;
+const isLater = (a, b) => !b || a.s > b.s || (a.s === b.s && a.n > b.n);
+
+// Folds fetched docs ([{ id, data }]) into a mirror; each doc replaces its entry.
+export function mergeArtistMirror(mirror, docs) {
+  const artists = { ...((mirror && mirror.artists) || {}) };
+  let since = (mirror && mirror.since) || null;
+  docs.forEach(({ id, data }) => {
+    const { updatedAt, ...record } = data || {};
+    artists[id] = record;
+    const stamp = stampOf(updatedAt);
+    if (stamp && isLater(stamp, since)) since = stamp;
+  });
+  return { artists, since };
+}
+
 // Discographies: one record per artist key, pruned to the most recently opened.
 const DISC_MAX = 80;
 const discKey = (artistKey) => `disc:${artistKey}`;
