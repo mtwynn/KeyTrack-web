@@ -1,5 +1,19 @@
 const changelog = [
   {
+    version: "1.28.1",
+    date: "12/16/26",
+    changes: [
+      {
+        type: "improvement",
+        desc: "DiscoSearch links artists once for your account: the review queue and what's been checked follow you to every device, so opening DiscoSearch on your phone doesn't start over.",
+      },
+      {
+        type: "improvement",
+        desc: "SoundCloud name search for unlinked artists keeps going where the last run stopped, 150 new artists at a time, and a long linking run picks up where it left off if the tab closes.",
+      },
+    ],
+  },
+  {
     version: "1.28.0",
     date: "12/16/26",
     changes: [

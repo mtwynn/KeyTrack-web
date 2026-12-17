@@ -7,7 +7,6 @@ import React from "react";
 
 import { buildArtistIndex } from "../../utils/disco/artistIndex";
 import { buildArtistViews, newReleases } from "../../utils/disco/artistModel";
-import { readRecord, writeRecord } from "../../utils/disco/discoCache";
 import {
   loadLibrarySources,
   loadProfiles,
@@ -16,7 +15,8 @@ import {
   searchArtistsElsewhere,
 } from "../../utils/disco/discoData";
 import { syncDiscoArtists, saveDiscoArtist, saveDiscoArtists } from "../../utils/disco/discoStore";
-import { cachedMbGenres, markChecked, runLinkPipeline } from "../../utils/disco/linkPipeline";
+import { linkRunWrites, reviewFromStored, storedLink } from "../../utils/disco/linking";
+import { cachedMbGenres, runLinkPipeline } from "../../utils/disco/linkPipeline";
 import { parseSoundcloudSlug } from "../../utils/disco/names";
 import { scUserRef } from "../../utils/disco/artistIndex";
 import { fetchCrateMeta } from "../../utils/crateMeta";
@@ -31,20 +31,6 @@ export const useDiscoNav = () => React.useContext(DiscoNavContext);
 const LINK_LIMIT = parseInt(process.env.REACT_APP_DISCO_LINK_LIMIT || "", 10) || 0;
 // Dev option: everything runs, but nothing is saved to your KeyTrack data.
 const DRY_RUN = process.env.REACT_APP_DISCO_DRY_RUN === "1";
-
-const storedLink = (user, via) => ({
-  id: String(user.id),
-  urn: user.urn || `soundcloud:users:${user.id}`,
-  permalink: user.permalink || "",
-  permalinkUrl: user.permalinkUrl || user.permalink_url || "",
-  username: user.username || "",
-  avatar: user.avatar || null,
-  via,
-  at: Date.now(),
-});
-
-// Serializable review queue: { [artistKey]: [{ user, evidence, score }] }.
-const toReviewMap = (obj) => new Map(Object.entries(obj || {}));
 
 export function DiscoProvider({
   spotifyWebApi,
@@ -74,7 +60,6 @@ export function DiscoProvider({
   const [index, setIndex] = React.useState(null);
   const [profiles, setProfiles] = React.useState({});
   const [mbGenres, setMbGenres] = React.useState(() => new Map());
-  const [review, setReview] = React.useState(() => new Map());
   const [radar, setRadar] = React.useState([]);
   const [linking, setLinking] = React.useState(null);
   const [linkStats, setLinkStats] = React.useState(null);
@@ -92,11 +77,10 @@ export function DiscoProvider({
   React.useEffect(() => {
     if (!userId) return undefined;
     let alive = true;
-    Promise.all([syncDiscoArtists(userId), readRecord("review", {})])
-      .then(([docs, rv]) => {
+    syncDiscoArtists(userId)
+      .then((docs) => {
         if (!alive) return;
         setStored(docs);
-        setReview(toReviewMap(rv));
         setStoredReady(true);
       })
       .catch((e) => {
@@ -124,16 +108,8 @@ export function DiscoProvider({
     [userId]
   );
 
-  const persistReview = (map) =>
-    writeRecord("review", Object.fromEntries(Array.from(map.entries())));
-
-  const updateReview = React.useCallback((fn) => {
-    setReview((prev) => {
-      const next = fn(new Map(prev));
-      persistReview(next);
-      return next;
-    });
-  }, []);
+  // The review queue lives on the saved records, so every device shows the same one.
+  const review = React.useMemo(() => reviewFromStored(stored), [stored]);
 
   // --- index -----------------------------------------------------------------
   const rebuildIndex = React.useCallback((docs) => {
@@ -223,7 +199,9 @@ export function DiscoProvider({
           artists: index.artists,
           isrcPairs: index.isrcPairs,
           stored: live.current.stored,
-          scFetch: sc,
+          // Always the current fetcher: a run outlasts SoundCloud's hour-long
+          // token, and the app refreshes it on its own schedule.
+          scFetch: (path) => live.current.scFetch(path),
           discoApi: api,
           spotifyWebApi: spApi,
           spotifyRetry: retry,
@@ -232,48 +210,20 @@ export function DiscoProvider({
           onProgress: (p) => setLinking(p),
           cancelRef: cancelRef.current,
         });
-        const writes = [];
-        const docs = new Map(live.current.stored);
-        res.autoLinks.forEach((links, key) => {
-          const cur = docs.get(key) || {};
-          const have = new Set((cur.sc || []).map((s) => String(s.id)));
-          const add = links.filter((l) => !have.has(String(l.user.id))).map((l) => storedLink(l.user, l.via));
-          if (!add.length) return;
-          const name = cur.name || (index.artists.get(key) || {}).name || res.names.get(key) || "";
-          const partial = { name, sc: [...(cur.sc || []), ...add], notOnSc: false };
-          docs.set(key, { ...cur, ...partial });
-          writes.push([key, partial]);
+        const { docs, writes } = linkRunWrites(live.current.stored, res, {
+          nameOf: (key) => (index.artists.get(key) || {}).name || res.names.get(key) || "",
         });
-        // Show the links even if saving fails. Their artists stay due for a
-        // re-check, so the next run derives them again from cached evidence and
-        // retries the save. A dry run leaves no marks, so the real run checks all.
-        let saved = !DRY_RUN;
+        // Show the results even if saving fails: nothing got stamped as
+        // checked, so the next run derives them again from the cached lookups
+        // and retries the save. A dry run saves nothing.
         if (writes.length) {
           setStored(docs);
-          if (saved) {
-            saved = await saveDiscoArtists(uid, writes).then(
-              () => true,
-              (e) => {
-                console.warn("DiscoSearch: couldn't save links", e && e.message);
-                return false;
-              }
+          if (!DRY_RUN) {
+            await saveDiscoArtists(uid, writes).catch((e) =>
+              console.warn("DiscoSearch: couldn't save links", e && e.message)
             );
           }
         }
-        if (saved) await markChecked(res.checked).catch(() => {});
-        updateReview((prev) => {
-          res.checked.forEach((key) => prev.delete(key));
-          res.autoLinks.forEach((_, key) => prev.delete(key));
-          res.review.forEach((list, key) => {
-            if (docs.get(key) && ((docs.get(key).sc || []).length || docs.get(key).notOnSc)) return;
-            const artist = (index.artists.get(key) || {}).name || res.names.get(key) || "";
-            prev.set(
-              key,
-              list.map((c) => ({ user: c.user, evidence: c.evidence, score: Math.round(c.score), artist }))
-            );
-          });
-          return prev;
-        });
         setLinkStats(res.stats);
         if (process.env.NODE_ENV !== "production") {
           window.__disco = { ...(window.__disco || {}), stats: res.stats, autoLinks: res.autoLinks, review: res.review };
@@ -286,7 +236,7 @@ export function DiscoProvider({
         setLinking(null);
       }
     },
-    [index, updateReview]
+    [index]
   );
 
   const autoLinkedOnce = React.useRef(false);
@@ -384,23 +334,18 @@ export function DiscoProvider({
       sc: [...have, storedLink(user, via)],
       notOnSc: false,
       dismissed: (cur.dismissed || []).filter((id) => id !== String(user.id)),
-    });
-    updateReview((prev) => {
-      prev.delete(key);
-      prev.forEach((list, k) => {
-        const rest = list.filter((c) => String(c.user.id) !== String(user.id));
-        if (rest.length) prev.set(k, rest);
-        else prev.delete(k);
-      });
-      return prev;
+      review: [],
     });
   };
 
   const unlinkAccount = (key, userIdToDrop) => {
     const cur = stored.get(key) || {};
+    const sc = (cur.sc || []).filter((s) => String(s.id) !== String(userIdToDrop));
     patchStored(key, {
-      sc: (cur.sc || []).filter((s) => String(s.id) !== String(userIdToDrop)),
+      sc,
       dismissed: Array.from(new Set([...(cur.dismissed || []), String(userIdToDrop)])),
+      // With no account left, the next run looks for the right one.
+      ...(sc.length ? {} : { checkedAt: null, searchedAt: null }),
     });
   };
 
@@ -410,20 +355,10 @@ export function DiscoProvider({
       name: cur.name || nameFor(key),
       dismissed: Array.from(new Set([...(cur.dismissed || []), ...ids.map(String)])),
     });
-    updateReview((prev) => {
-      const rest = (prev.get(key) || []).filter((c) => !ids.map(String).includes(String(c.user.id)));
-      if (rest.length) prev.set(key, rest);
-      else prev.delete(key);
-      return prev;
-    });
   };
 
   const markNotOnSc = (key) => {
-    patchStored(key, { name: nameFor(key), notOnSc: true, sc: [] });
-    updateReview((prev) => {
-      prev.delete(key);
-      return prev;
-    });
+    patchStored(key, { name: nameFor(key), notOnSc: true, sc: [], review: [] });
   };
 
   const setTags = (key, tags) => patchStored(key, { tags, name: nameFor(key) });

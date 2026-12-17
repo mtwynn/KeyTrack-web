@@ -220,3 +220,102 @@ export function decideLinks(merged, nameOf) {
   });
   return { autoLinks, review };
 }
+
+// A review candidate as saved on an artist's record. Every field has a value:
+// Firestore rejects undefined.
+export const reviewEntry = (c) => ({
+  user: {
+    id: String(c.user.id),
+    urn: c.user.urn || `soundcloud:users:${c.user.id}`,
+    username: c.user.username || "",
+    permalink: c.user.permalink || "",
+    permalinkUrl: c.user.permalinkUrl || "",
+    avatar: c.user.avatar || null,
+    followers: c.user.followers != null ? c.user.followers : null,
+    uploads: c.user.uploads != null ? c.user.uploads : null,
+  },
+  evidence: (c.evidence || []).slice(),
+  score: Math.round(c.score || 0),
+});
+
+const reviewSig = (list) =>
+  (list || [])
+    .map((c) => `${c.user && c.user.id}:${(c.evidence || []).slice().sort().join("+")}:${c.user && c.user.followers}`)
+    .join(",");
+/** Whether two saved review lists suggest the same accounts on the same evidence. */
+export const sameReview = (a, b) => reviewSig(a) === reviewSig(b);
+
+/**
+ * The review queue from saved artist records: the candidates of artists with
+ * no link yet, minus dismissed accounts and accounts linked to another artist.
+ * @returns {Map<string, Array<{user, evidence: string[], score: number, artist: string}>>}
+ */
+export function reviewFromStored(stored) {
+  const linked = new Set();
+  stored.forEach((d) => (d.sc || []).forEach((s) => linked.add(String(s.id))));
+  const out = new Map();
+  stored.forEach((d, key) => {
+    if (!Array.isArray(d.review) || !d.review.length) return;
+    if ((d.sc && d.sc.length) || d.notOnSc) return;
+    const dropped = new Set((d.dismissed || []).map(String));
+    const list = d.review.filter((c) => {
+      const id = c && c.user && c.user.id != null ? String(c.user.id) : null;
+      return id && !dropped.has(id) && !linked.has(id);
+    });
+    if (list.length) out.set(key, list.map((c) => ({ ...c, artist: d.name || "" })));
+  });
+  return out;
+}
+
+// A SoundCloud account as saved in an artist's `sc` links.
+export const storedLink = (user, via, at = Date.now()) => ({
+  id: String(user.id),
+  urn: user.urn || `soundcloud:users:${user.id}`,
+  permalink: user.permalink || "",
+  permalinkUrl: user.permalinkUrl || user.permalink_url || "",
+  username: user.username || "",
+  avatar: user.avatar || null,
+  via,
+  at,
+});
+
+/**
+ * What a linking run changes on the saved records: new automatic links,
+ * review lists that changed, and when each artist was checked and searched.
+ * @param {Map<string, object>} stored the saved records the run started from
+ * @param {{autoLinks: Map, review: Map, checked: string[], searched: string[]}} res runLinkPipeline's result
+ * @returns {{docs: Map<string, object>, writes: Array<[string, object]>}} the records after the run, and the partial writes
+ */
+export function linkRunWrites(stored, res, { nameOf, now = Date.now() }) {
+  const docs = new Map(stored);
+  const writes = new Map();
+  const put = (key, partial) => {
+    const cur = docs.get(key) || {};
+    const next = { ...(writes.get(key) || {}), ...partial };
+    if (!cur.name && !next.name) {
+      const name = nameOf(key);
+      if (name) next.name = name;
+    }
+    writes.set(key, next);
+    docs.set(key, { ...cur, ...next });
+  };
+  res.autoLinks.forEach((links, key) => {
+    const cur = docs.get(key) || {};
+    const have = new Set((cur.sc || []).map((s) => String(s.id)));
+    const add = links.filter((l) => !have.has(String(l.user.id))).map((l) => storedLink(l.user, l.via, now));
+    if (add.length) put(key, { sc: [...(cur.sc || []), ...add], notOnSc: false, review: [] });
+  });
+  res.review.forEach((list, key) => {
+    const next = list.map(reviewEntry);
+    if (!sameReview((docs.get(key) || {}).review, next)) put(key, { review: next });
+  });
+  // Saved candidates come back through every run, so a list the run dropped emptied out.
+  stored.forEach((d, key) => {
+    if (Array.isArray(d.review) && d.review.length && !res.review.has(key) && !writes.has(key)) {
+      put(key, { review: [] });
+    }
+  });
+  (res.checked || []).forEach((key) => put(key, { checkedAt: now }));
+  (res.searched || []).forEach((key) => put(key, { searchedAt: now }));
+  return { docs, writes: Array.from(writes.entries()) };
+}

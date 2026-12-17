@@ -6,8 +6,10 @@ import {
   decideLinks,
   isrcCandidates,
   libraryCandidates,
+  linkRunWrites,
   mergeCandidates,
   recordEvidence,
+  reviewFromStored,
   wikidataPairs,
 } from "./linking";
 import { buildArtistViews, filterArtists, newReleases, weekBucket } from "./artistModel";
@@ -307,6 +309,48 @@ describe("linking", () => {
     expect(pairs.find((p) => p.spotifyId === "solo").unique).toBe(true);
     expect(recordEvidence("wikidata", false, false)).toBe("wdAmbiguous");
     expect(recordEvidence("wikidata", false, true)).toBe("wikidata");
+  });
+  it("saves new links, changed review lists, and when artists were checked and searched", () => {
+    const stored = new Map([
+      ["sp:A", { name: "A", review: [{ user: { id: "1" }, evidence: ["exactName"], score: 40 }] }],
+      ["sp:B", { name: "B", review: [{ user: { id: "2", followers: 5 }, evidence: ["mbAmbiguous"], score: 75 }] }],
+      ["sp:C", { name: "C", review: [{ user: { id: "3" }, evidence: ["exactName"], score: 40 }] }],
+    ]);
+    const res = {
+      autoLinks: new Map([["sp:A", [{ user: { id: "1", username: "a" }, via: "MusicBrainz" }]]]),
+      review: new Map([
+        ["sp:B", [{ user: { id: "2", followers: 5 }, evidence: ["mbAmbiguous"], score: 75 }]],
+        ["sp:D", [{ user: { id: "4", username: "d" }, evidence: ["exactName"], score: 40.4 }]],
+      ]),
+      checked: ["sp:A", "sp:D"],
+      searched: ["sp:D"],
+    };
+    const { docs, writes } = linkRunWrites(stored, res, { nameOf: (k) => `name ${k}`, now: 1000 });
+    const w = new Map(writes);
+    expect(w.get("sp:A")).toMatchObject({ notOnSc: false, review: [], checkedAt: 1000 });
+    expect(w.get("sp:A").sc[0]).toMatchObject({ id: "1", username: "a", via: "MusicBrainz", at: 1000 });
+    expect(w.has("sp:B")).toBe(false);
+    expect(w.get("sp:C")).toEqual({ review: [] });
+    expect(w.get("sp:D")).toMatchObject({ name: "name sp:D", checkedAt: 1000, searchedAt: 1000 });
+    expect(w.get("sp:D").review).toEqual([
+      {
+        user: { id: "4", urn: "soundcloud:users:4", username: "d", permalink: "", permalinkUrl: "", avatar: null, followers: null, uploads: null },
+        evidence: ["exactName"],
+        score: 40,
+      },
+    ]);
+    expect(docs.get("sp:A").name).toBe("A");
+  });
+  it("builds the review queue from the saved records, so every device shows the same one", () => {
+    const stored = new Map([
+      ["sp:A", { name: "A", review: [{ user: { id: "1" } }, { user: { id: "2" } }, { user: { id: "9" } }], dismissed: ["2"] }],
+      ["sp:B", { name: "B", sc: [{ id: "9" }], review: [{ user: { id: "5" } }] }],
+      ["sp:C", { name: "C", notOnSc: true, review: [{ user: { id: "6" } }] }],
+    ]);
+    const queue = reviewFromStored(stored);
+    expect(Array.from(queue.keys())).toEqual(["sp:A"]);
+    expect(queue.get("sp:A").map((c) => c.user.id)).toEqual(["1"]);
+    expect(queue.get("sp:A")[0].artist).toBe("A");
   });
 });
 
