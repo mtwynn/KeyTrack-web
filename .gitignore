@@ -3,3 +3,5 @@
 /.vscode
 # Local Netlify folder
 .netlify
+# Impeccable design tool cache
+/.impeccable
