@@ -1,5 +1,23 @@
 const changelog = [
   {
+    version: "1.29.0",
+    date: "12/19/26",
+    changes: [
+      {
+        type: "feature",
+        desc: "Set Search: paste a DJ set's tracklist, with its YouTube link if it has one, and KeyTrack finds every track on Spotify or SoundCloud and saves the set as its own crate, in the order it was played. Every \"w/\" layer gets its own row under the track it was mixed with, repeat plays stay in, and IDs and tracks it can't find keep their place.",
+      },
+      {
+        type: "feature",
+        desc: "Set crates work like any crate (search, key, BPM, year and energy filters, sorting, harmonic matches and playback) plus Set order, Unique for first plays only, and Check and Not found for tracks that need a look. Times, key changes between moments, live edits and stage notes show in the list, under a key-colored map of the whole set.",
+      },
+      {
+        type: "improvement",
+        desc: "Matching keeps going while you use the rest of KeyTrack. If Spotify's limit is reached, the set pauses and Resume picks up where it stopped.",
+      },
+    ],
+  },
+  {
     version: "1.28.1",
     date: "12/16/26",
     changes: [

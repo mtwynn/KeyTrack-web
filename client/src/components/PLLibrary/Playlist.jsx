@@ -291,7 +291,11 @@ let Playlist = (props) => {
 
   // Per-track manual key/chord overrides (cross-device, survive re-analysis).
   const allItemIds = React.useMemo(
-    () => (allItems || []).map((it) => it.track && it.track.id).filter(Boolean),
+    () =>
+      (allItems || [])
+        .filter((it) => it.__source !== "none")
+        .map((it) => it.track && it.track.id)
+        .filter(Boolean),
     [allItems]
   );
   const { overridesById, setOverride } = useOverrides(allItemIds);
@@ -351,12 +355,14 @@ let Playlist = (props) => {
       // Combined-view only: SoundCloud rows play through the Widget bar, never
       // the Spotify Web Playback player. Spotify / no-__source rows are
       // untouched and fall through to the existing updatePlayer call.
+      // Set crates: unmatched and ID rows are placeholders with nothing to play.
+      if (item.__source === "none") return;
       if (item.__source === "soundcloud") {
         if (props.onPlaySoundcloud) props.onPlaySoundcloud(item.__scRaw);
         return;
       }
       let uri = item.track.uri;
-      if (props.updatePlayer) {
+      if (uri && props.updatePlayer) {
         props.updatePlayer([uri], true);
       }
     },
@@ -437,10 +443,18 @@ let Playlist = (props) => {
   // Sort once per data change (not on every render), on a copy so we don't
   // mutate the searchItems state in place. `sortBy` is a column id and
   // `sortDir` is "asc"/"desc"; tracks missing audio features always sort last.
+  // Set crates: while a filter hides a moment's lead, its matching "w/" rows
+  // bring the lead along, dimmed (props.withContext adds it).
+  const filtered = searchItems !== allItems;
+  const { withContext, extraFilter } = props;
   const sortedItems = React.useMemo(() => {
     const dir = sortDir === "desc" ? -1 : 1;
-    const arr = [...searchItems];
+    const arr = [
+      ...(withContext && sortBy === "set" && filtered ? withContext(searchItems, allItems) : searchItems),
+    ];
     arr.sort((a, b) => {
+      // Set crates: the order the tracks were played.
+      if (sortBy === "set") return dir * ((a.__order || 0) - (b.__order || 0));
       // Columns that don't need audio features.
       if (sortBy === "released")
         return dir * (releaseSortKey(a.track) - releaseSortKey(b.track));
@@ -479,7 +493,18 @@ let Playlist = (props) => {
       return dir * (aKey.bpm - bKey.bpm);
     });
     return arr;
-  }, [searchItems, getKey, sortBy, sortDir]);
+  }, [searchItems, getKey, sortBy, sortDir, withContext, filtered, allItems]);
+
+  // A crate's extra first column (set crates: Time) shows only on wider screens;
+  // phones keep the usual columns and the row adornment shows it inline.
+  const leadCell = !!props.leadColumn && !isMobile;
+
+  // What a crate's row adornment needs to know about the view (set crates show
+  // times, layers and key changes differently once sorted or filtered).
+  const adornCtx = React.useMemo(
+    () => ({ getKey, sortBy, filtered, leadCell }),
+    [getKey, sortBy, filtered, leadCell]
+  );
 
   // Sensible default direction the first time a column is selected. Energy/
   // vibe and "newest" are most useful high-to-low; names and keys low-to-high.
@@ -539,13 +564,17 @@ let Playlist = (props) => {
       maxBpm === "" &&
       minYear === "" &&
       maxYear === "" &&
-      energyFilter === "any"
+      energyFilter === "any" &&
+      !extraFilter
     ) {
       _.debounce(setSearchItems(allItems), 500);
     } else {
       _.debounce(
         setSearchItems((searchItems) => {
           let filteredItems = allItems;
+
+          // A crate's own filters (set crates: Unique, Check, Not found).
+          if (extraFilter) filteredItems = filteredItems.filter(extraFilter);
 
           if (search !== "") {
             filteredItems = filteredItems.filter((item) => {
@@ -620,7 +649,7 @@ let Playlist = (props) => {
     // `wheel` only changes the displayed notation, not which tracks match.
     // `allItems` re-runs the filters when the crate's tracks change while it's
     // open (added recommendations, a discography that finishes loading).
-  }, [allItems, search, keyFilter, minBpm, maxBpm, minYear, maxYear, energyFilter]);
+  }, [allItems, search, keyFilter, minBpm, maxBpm, minYear, maxYear, energyFilter, extraFilter]);
 
   const handleFilterChange = (event, type) => {
     const {
@@ -647,6 +676,7 @@ let Playlist = (props) => {
     setMinYear("");
     setMaxYear("");
     setEnergyFilter("any");
+    if (props.onClearFilters) props.onClearFilters();
     ["minBpm", "maxBpm", "minYear", "maxYear"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.value = "";
@@ -662,7 +692,9 @@ let Playlist = (props) => {
   // present: a diagonal green/orange split when Spotify is also there, else
   // solid orange for an all-SoundCloud crate.
   const hasSC = (props.playlist || []).some((i) => i.__source === "soundcloud");
-  const hasSP = (props.playlist || []).some((i) => i.__source !== "soundcloud");
+  const hasSP = (props.playlist || []).some(
+    (i) => i.__source !== "soundcloud" && i.__source !== "none"
+  );
   const headerBg = !hasSC
     ? null
     : hasSP
@@ -960,6 +992,7 @@ let Playlist = (props) => {
                   }}
                   input={<Input />}
                 >
+                  {props.setOrder && <MenuItem value="set">Set order</MenuItem>}
                   <MenuItem value="track">Track name</MenuItem>
                   <MenuItem value="artist">Artist</MenuItem>
                   <MenuItem value="key">Key</MenuItem>
@@ -1075,6 +1108,9 @@ let Playlist = (props) => {
           <Table>
             <TableHead ref={topRef}>
               <TableRow style={headerBg ? { background: headerBg } : undefined}>
+                {leadCell && (
+                  <StyledTableCell style={headCellStyle}>{props.leadColumn}</StyledTableCell>
+                )}
                 {!isMobile && <StyledTableCell style={headCellStyle}></StyledTableCell>}
                 {!isMobile && <StyledTableCell style={headCellStyle}>Cover Art</StyledTableCell>}
                 <StyledTableCell style={headCellStyle} sortDirection={sortBy === "track" ? sortDir : false}>
@@ -1145,7 +1181,9 @@ let Playlist = (props) => {
                 .map((item) => (
                   <Row
                     item={item}
-                    key={item.track.id}
+                    key={item.__rowKey || item.track.id}
+                    leadCell={leadCell}
+                    adornCtx={adornCtx}
                     handleRowClick={handleRowClick}
                     getKey={getKey}
                     isMobile={isMobile}
