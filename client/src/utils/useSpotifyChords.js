@@ -18,7 +18,10 @@ export function useSpotifyChords(items, token) {
   const ids = React.useMemo(
     () =>
       (items || [])
-        .filter((it) => it && it.track && it.track.id && it.__source !== "soundcloud")
+        .filter(
+          (it) =>
+            it && it.track && it.track.id && it.__source !== "soundcloud" && it.__source !== "none"
+        )
         .map((it) => it.track.id),
     [items]
   );

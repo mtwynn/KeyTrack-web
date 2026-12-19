@@ -21,7 +21,9 @@ import ArtistNames from "../DiscoSearch/ArtistNames";
 let Row = (props) => {
   const { item } = props;
   // Extra track details a crate can add next to and under the title.
-  const adorn = props.rowAdornment ? props.rowAdornment(item) : null;
+  const adorn = props.rowAdornment ? props.rowAdornment(item, props.adornCtx) : null;
+  // Set crates: unmatched and ID rows are placeholders with nothing to play.
+  const placeholder = item.__source === "none";
 
   // Key/Camelot info for this track, computed once. Spotify's audio-features
   // `key` can be -1 (no key detected), so KeyMap[key] may be undefined — guard
@@ -54,7 +56,7 @@ let Row = (props) => {
     isAnchor
   );
 
-  const rowStyle = { cursor: "pointer" };
+  const rowStyle = { cursor: placeholder ? "default" : "pointer", ...(adorn && adorn.rowStyle) };
   if (relation === "incompatible") rowStyle.opacity = 0.4;
   if (relation === "compatible")
     rowStyle.backgroundColor = "rgba(30, 215, 96, 0.12)";
@@ -95,7 +97,7 @@ let Row = (props) => {
   // so the add button shows for every source. `isSoundcloud` still drives the
   // cover source badge below.
   const isSoundcloud = item.__source === "soundcloud";
-  const addButton = (
+  const addButton = placeholder ? null : (
     <IconButton
       aria-label="add to set"
       size="small"
@@ -112,7 +114,7 @@ let Row = (props) => {
   // A tiny brand badge pinned to a cover's bottom-right corner. Only rendered in
   // the combined view (item.__source set) — Spotify-only rows get nothing, so
   // their cover Avatars are byte-for-byte unchanged.
-  const sourceBadge = !item.__source ? null : isSoundcloud ? (
+  const sourceBadge = !item.__source || placeholder ? null : isSoundcloud ? (
     <a
       href={item.__scRaw ? item.__scRaw.permalink_url : undefined}
       target="_blank"
@@ -176,6 +178,9 @@ let Row = (props) => {
       style={rowStyle}
       onClick={(event) => props.handleRowClick(event, item)}
     >
+      {props.leadCell && (
+        <TableCell style={adorn && adorn.leadStyle}>{adorn && adorn.lead}</TableCell>
+      )}
       {!props.isMobile && <TableCell>{addButton}</TableCell>}
       {!props.isMobile && (
         <TableCell>
@@ -216,6 +221,7 @@ let Row = (props) => {
           </div>
         )}
         <div style={{ fontWeight: "bold" }}>
+          {adorn && adorn.before}
           {item.track.name}
           {adorn && adorn.inline}
         </div>

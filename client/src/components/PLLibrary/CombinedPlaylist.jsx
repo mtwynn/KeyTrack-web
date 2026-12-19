@@ -71,6 +71,10 @@ let CombinedPlaylist = (props) => {
         added_at: null,
         __source: "soundcloud",
         __scRaw: t,
+        // Set crates: each row's place in the set (undefined elsewhere).
+        __order: t.__order,
+        __rowKey: t.__rowKey,
+        __set: t.__set,
         track: {
           id: t.urn || String(t.id),
           name: t.title,
@@ -101,8 +105,9 @@ let CombinedPlaylist = (props) => {
         },
       };
     });
-    return [...sp, ...sc];
-  }, [spotifyItems, scTracks]);
+    // Set crates add unplayable placeholder rows (unmatched and ID tracks).
+    return [...sp, ...sc, ...(props.extraItems || [])];
+  }, [spotifyItems, scTracks, props.extraItems]);
 
   // Spotify audio-features pass through; SoundCloud keys are synthesized from
   // our analysis (Camelot → Spotify-style key/mode) keyed by the same synthetic
@@ -235,6 +240,11 @@ let CombinedPlaylist = (props) => {
       rowAdornment={props.rowAdornment}
       initialSort={props.initialSort}
       onBack={props.onBack}
+      setOrder={props.setOrder}
+      leadColumn={props.leadColumn}
+      withContext={props.withContext}
+      extraFilter={props.extraFilter}
+      onClearFilters={props.onClearFilters}
     />
   );
 };

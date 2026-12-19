@@ -130,6 +130,14 @@ Links, favorites and tags sync to your account; the artist index and discographi
 
 ---
 
+### 🎛️ Turn a DJ set into a crate
+
+**Set Search** turns a set you found, usually a YouTube video with the tracklist in the comments, into a crate. Paste the tracklist and the video link, and KeyTrack finds every track on Spotify or, for the remixes, edits and bootlegs that never reach streaming, on SoundCloud. The crate keeps the order the set was played: every "w/" layer gets its own row under the track it was mixed with, repeat plays stay in, and IDs and tracks it can't find keep their place.
+
+Set crates work like any other crate (search, key, BPM, year and energy filters, sorting, harmonic matches and playback) and add **Set order**, **Unique** for first plays only, and **Check** and **Not found** for the matches that need a look. Times, key changes between moments and stage notes show in the list, under a key-colored map of the whole set. Set crates live in their own tab, never mix with your Library or DiscoSearch crates, and sync to your account.
+
+---
+
 ## 🤖 How this app was built
 
 Any work that I did with Claude will have a `🤖 Generated with Claude Code` footer on its pull requests. All the features on this app from a product perspective are my own ideas or ideas that I have evolved from using similar DJ and music software, or pain points that I wanted to solve for myself as a DJ and artist.
@@ -226,6 +234,7 @@ npm start                   # serves on http://localhost:3000
 3. Open your **Library**, dig through crates by key / BPM / energy, build sets, and play tracks in-browser
 4. Open **Artwork Explorer** to browse your covers as a visual reference board
 5. Open **DiscoSearch** to browse every artist in your playlists and open their full discographies (connect SoundCloud from the account menu to include it)
+6. Open **Set Search** and paste a set's tracklist to turn it into a crate
 
 ---
 
@@ -258,7 +267,7 @@ GEMINI_RPM=15    # free tier; raise to match your paid quota
 
 ## 🛠️ Tech stack
 
-**Frontend** — React (Create React App), Material-UI v4, `spotify-web-api-js`, `react-spotify-web-playback`, Firebase / Firestore (saved sets, crate metadata, DiscoSearch artists), deployed to **Netlify**.
+**Frontend** — React (Create React App), Material-UI v4, `spotify-web-api-js`, `react-spotify-web-playback`, Firebase / Firestore (saved sets, crate metadata, DiscoSearch artists, Set Search crates), deployed to **Netlify**.
 
 **Backend** — Node.js + Express handling the Spotify OAuth flow, deployed to **Heroku** (auto-deploys on merge to `master`).
 

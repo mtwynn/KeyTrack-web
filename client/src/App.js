@@ -52,6 +52,7 @@ import {
   LibraryMusic,
   Menu as MenuIcon,
   MusicNote,
+  PlaylistPlay,
   QueueMusic,
   Receipt,
   SettingsApplications,
@@ -78,6 +79,8 @@ import { DiscoProvider } from './components/DiscoSearch/DiscoContext';
 import { DiscoCrateHost } from './components/DiscoSearch/DiscoCrate';
 import { DiscoReviewHost } from './components/DiscoSearch/ReviewQueue';
 import DiscoNavIcon from './components/DiscoSearch/DiscoNavIcon';
+import SetSearch from './components/SetSearch/SetSearch';
+import { SetSearchProvider } from './components/SetSearch/SetSearchContext';
 import { repairArtworkCacheDamage } from './utils/artworkIndex';
 import { spotifyRetry } from './utils/spotifyLimiter';
 import { scWidgetSrc, scTrackUrl, loadScWidgetApi } from './utils/soundcloudCrates';
@@ -371,6 +374,8 @@ class App extends React.Component {
       showArtwork: false,
       // DiscoSearch: every artist in your playlists and their discographies.
       showDisco: false,
+      // Set Search: DJ sets turned into crates, in the order they were played.
+      showSetSearch: false,
       // Library view filter driven by the "Favorites" sidebar item.
       favoritesOnly: false,
       // KeyTrack setting: hide likely DJ sets/mixes (>~6min) from SoundCloud
@@ -436,6 +441,7 @@ class App extends React.Component {
     this.openFavorites = this.openFavorites.bind(this);
     this.openArtworkExplorer = this.openArtworkExplorer.bind(this);
     this.openDiscoSearch = this.openDiscoSearch.bind(this);
+    this.openSetSearch = this.openSetSearch.bind(this);
     this.updatePlayer = this.updatePlayer.bind(this);
     this.playSoundcloudTrack = this.playSoundcloudTrack.bind(this);
     this.refreshAccessToken = this.refreshAccessToken.bind(this);
@@ -729,6 +735,7 @@ class App extends React.Component {
       favoritesOnly: false,
       showArtwork: false,
       showDisco: false,
+      showSetSearch: false,
     });
   }
 
@@ -746,6 +753,7 @@ class App extends React.Component {
     this.setState({
       showArtwork: true,
       showDisco: false,
+      showSetSearch: false,
       showPlaylists: false,
       showHiddenCrates: false,
       favoritesOnly: false,
@@ -761,6 +769,22 @@ class App extends React.Component {
     }
     this.setState({
       showDisco: true,
+      showSetSearch: false,
+      showArtwork: false,
+      showPlaylists: false,
+      showHiddenCrates: false,
+      favoritesOnly: false,
+    });
+  }
+
+  // Sidebar "Set Search". Its crates don't come from the library, so it opens
+  // without loading it.
+  openSetSearch() {
+    this.setState({
+      drawerOpen: false,
+      navDrawerOpen: false,
+      showSetSearch: true,
+      showDisco: false,
       showArtwork: false,
       showPlaylists: false,
       showHiddenCrates: false,
@@ -886,6 +910,7 @@ class App extends React.Component {
       showHiddenCrates: false,
       showArtwork: false,
       showDisco: false,
+      showSetSearch: false,
     });
   }
 
@@ -901,6 +926,7 @@ class App extends React.Component {
       showHiddenCrates: false,
       showArtwork: false,
       showDisco: false,
+      showSetSearch: false,
     });
   }
 
@@ -1155,6 +1181,13 @@ class App extends React.Component {
         active: this.state.showDisco,
       },
       {
+        key: 'setsearch',
+        icon: <PlaylistPlay />,
+        label: 'Set Search',
+        onClick: this.openSetSearch,
+        active: this.state.showSetSearch,
+      },
+      {
         key: 'keycalc',
         icon: <Tune />,
         label: 'Key Calculator',
@@ -1352,7 +1385,18 @@ class App extends React.Component {
           </Drawer>
 
           <Box style={{ flex: 1, minWidth: 0 }}>
-            {this.state.showDisco ? (
+            {this.state.showSetSearch ? (
+              <SetSearch
+                token={this.state.access_token}
+                userId={this.state.user_id}
+                updatePlayer={this.updatePlayer}
+                onPlaySoundcloud={this.playSoundcloudTrack}
+                onAddToSet={this.addToSet}
+                onOpenSet={this.openSet}
+                setCount={this.state.set.length}
+                bottomInset={this.state.playerHeight}
+              />
+            ) : this.state.showDisco ? (
               <DiscoSearch bottomInset={this.state.playerHeight} />
             ) : this.state.showArtwork ? (
               <ArtworkExplorer
@@ -1626,6 +1670,14 @@ class App extends React.Component {
             onRefreshSoundcloud={this.refreshSoundcloudToken}
             hideSets={this.state.disableScSets}
           >
+          <SetSearchProvider
+            spotifyWebApi={spotifyWebApi}
+            spotifyRetry={spotifyRetry}
+            userId={this.state.user_id}
+            soundcloud={this.state.soundcloud}
+            discoApi={discoApi}
+            onRefreshSoundcloud={this.refreshSoundcloudToken}
+          >
           {loggedIn ? (
             <>
               {this.renderHome(version)}
@@ -1763,6 +1815,7 @@ class App extends React.Component {
             />
           )}
           {loggedIn && <DiscoReviewHost />}
+          </SetSearchProvider>
           </DiscoProvider>
           </ScAnalysisProvider>
         </div>
