@@ -3,6 +3,9 @@ import { createMuiTheme } from "@material-ui/core/styles";
 // Spotify green, used as the primary accent across both themes.
 const GREEN = "#1ED760";
 const GREEN_DARK = "#1DB954";
+// The darker green KeyTrack uses for text on light paper (DiscoBits' greenInk):
+// Spotify green is too light to read as text on white.
+const GREEN_INK = "#0b7a37";
 
 const fontFamily = [
   "-apple-system",
@@ -34,6 +37,12 @@ export const makeAppTheme = (mode) =>
     },
     typography: { fontFamily },
     shape: { borderRadius: 12 },
+    overrides: {
+      // A focused field's label, e.g. "Title" while typing a set's name.
+      MuiFormLabel: {
+        root: { "&$focused": { color: mode === "dark" ? GREEN : GREEN_INK } },
+      },
+    },
   });
 
 export const THEME_STORAGE_KEY = "keytrack_theme";

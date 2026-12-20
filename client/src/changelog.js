@@ -1,5 +1,15 @@
 const changelog = [
   {
+    version: "1.29.1",
+    date: "12/19/26",
+    changes: [
+      {
+        type: "bugfix",
+        desc: "In light mode, a field's label no longer turns white and disappears while you type in it, as in Set Search's Paste tracklist and Rename dialogs.",
+      },
+    ],
+  },
+  {
     version: "1.29.0",
     date: "12/19/26",
     changes: [
