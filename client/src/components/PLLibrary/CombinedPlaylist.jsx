@@ -249,6 +249,7 @@ let CombinedPlaylist = (props) => {
       stage={props.stage}
       titleExtra={props.titleExtra}
       paginate={props.paginate}
+      skin={props.skin}
     />
   );
 };

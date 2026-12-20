@@ -69,6 +69,7 @@ let Row = (props) => {
   // its harmonic matches light up across the table.
   const keyChip = (label) => (
     <span
+      className="kt-key"
       onClick={(e) => {
         e.stopPropagation();
         if (props.onToggleAnchor) props.onToggleAnchor(item);
@@ -121,6 +122,7 @@ let Row = (props) => {
       rel="noopener noreferrer"
       onClick={(e) => e.stopPropagation()}
       title="Open on SoundCloud"
+      className="kt-src"
       style={{
         position: "absolute",
         right: -3,
@@ -140,6 +142,7 @@ let Row = (props) => {
   ) : (
     <span
       title="Spotify"
+      className="kt-src"
       style={{
         position: "absolute",
         right: -3,
@@ -229,7 +232,7 @@ let Row = (props) => {
         </div>
         {adorn && adorn.below}
         {props.isMobile && (
-          <div style={{ fontSize: "0.875rem", color: "#666", marginTop: "4px" }}>
+          <div className="kt-sub" style={{ fontSize: "0.875rem", color: "#666", marginTop: "4px" }}>
             <ArtistNames artists={item.track.artists} />
             {" · "}
             {formatReleaseDate(item.track)}
@@ -354,7 +357,7 @@ let Row = (props) => {
           {trackKey ? (trackKey.mode === 1 ? "Major" : "Minor") : "N/A"}
         </TableCell>
       )}
-      <TableCell>
+      <TableCell className="kt-bpm">
         {trackKey ? (
           isSoundcloud && props.onOverrideBpm && Number.isFinite(trackKey.bpm) ? (
             <BpmOverride

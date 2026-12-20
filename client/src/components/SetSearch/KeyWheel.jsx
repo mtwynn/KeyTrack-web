@@ -12,10 +12,11 @@ const at = (r, deg) => {
 };
 const pt = (r, deg) => at(r, deg).map(f).join(",");
 
-export default function KeyWheel({ code, next, size = 76 }) {
+// `ink` and `panel` default to the theme's text and paper colors.
+export default function KeyWheel({ code, next, size = 76, ink: inkColor, panel: panelColor }) {
   const theme = useTheme();
-  const ink = theme.palette.text.primary;
-  const panel = theme.palette.background.paper;
+  const ink = inkColor || theme.palette.text.primary;
+  const panel = panelColor || theme.palette.background.paper;
   const m = CODE.exec(code || "");
   const cur = m ? { n: +m[1], l: m[2] } : null;
   const nx = CODE.exec(next || "");

@@ -138,6 +138,8 @@ Set crates work like any other crate (search, key, BPM, year and energy filters,
 
 When the set has a YouTube video, it plays inside the crate: pinned beside the list on wide screens and on top on phones. Click any time to jump the video there. **Follow** keeps the moment playing in view, lit up with its key on a Camelot wheel, and **Up next** shows what's coming with its keys. Playing a track pauses the video and starting the video pauses the player, and the video picks up where you left it on each device. A video that can't play outside YouTube opens there instead, at the time you click.
 
+Set crates come in two looks: **Studio**, like the rest of KeyTrack, and **Deck**, a dark, compact crate like DJ software, with one tight line per track. Switch from the set's filters; KeyTrack remembers your pick on each device.
+
 ---
 
 ## 🤖 How this app was built

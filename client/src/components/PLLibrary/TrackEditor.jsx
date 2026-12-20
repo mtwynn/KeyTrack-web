@@ -58,6 +58,7 @@ export default function TrackEditor({
   return (
     <>
       <span
+        className="kt-key"
         onClick={openPop}
         title="Click to edit key & chords"
         style={
