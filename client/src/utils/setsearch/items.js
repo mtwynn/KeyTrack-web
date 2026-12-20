@@ -22,8 +22,11 @@ export function tagsOf(e) {
 
 const playable = (e) => e.match && e.match.track && (MATCHED_STATES.includes(e.match.status) || e.match.status === "check");
 
+// A matched track's id as the crate lists it (SoundCloud rows go by URN).
+const rowTrackId = (match) => (match.source === "soundcloud" ? match.track.urn || String(match.track.id) : match.track.id);
+
 // Row details each crate row carries for the set view.
-function rowMeta(e, moments, leadOf, lastOfMoment, prevLeadId, first) {
+function rowMeta(e, moments, leadOf, lastOfMoment, leadIds, first) {
   const lead = leadOf[e.moment];
   const m = moments[e.moment] || {};
   return {
@@ -43,7 +46,8 @@ function rowMeta(e, moments, leadOf, lastOfMoment, prevLeadId, first) {
       leadOrder: lead ? lead.order : e.order,
       leadTitle: lead ? lead.listed || lead.title : "",
       notes: lastOfMoment[e.moment] === e.order ? m.notes || [] : [],
-      prevLeadId: e.layer === "a" ? prevLeadId[e.moment] || null : null,
+      prevLeadId: e.layer === "a" ? leadIds[e.moment - 1] || null : null,
+      nextLeadId: e.layer === "a" ? leadIds[e.moment + 1] || null : null,
     },
   };
 }
@@ -75,12 +79,11 @@ export function crateInputs(entries, moments) {
     if (e.layer === "a") leadOf[e.moment] = e;
     lastOfMoment[e.moment] = e.order;
   });
-  const prevLeadId = {};
-  let prev = null;
+  // Each moment's playable lead, for key changes between neighbors.
+  const leadIds = {};
   moments.forEach((m, i) => {
-    prevLeadId[i] = prev;
     const lead = leadOf[i];
-    prev = lead && playable(lead) ? lead.match.track.id || lead.match.track.urn : null;
+    leadIds[i] = lead && playable(lead) ? rowTrackId(lead.match) : null;
   });
   const seen = new Set();
   const spotifyItems = [];
@@ -91,7 +94,7 @@ export function crateInputs(entries, moments) {
     const id = identityOf(e);
     const first = id === null || !seen.has(id);
     if (id !== null) seen.add(id);
-    const meta = rowMeta(e, moments, leadOf, lastOfMoment, prevLeadId, first);
+    const meta = rowMeta(e, moments, leadOf, lastOfMoment, leadIds, first);
     if (!playable(e)) return extraItems.push(placeholderItem(e, meta));
     const t = e.match.track;
     if (e.match.source === "soundcloud") return scTracks.push({ ...t, ...meta });

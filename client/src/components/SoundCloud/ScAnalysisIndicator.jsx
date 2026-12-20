@@ -38,6 +38,7 @@ const ScAnalysisIndicator = ({ analysis, meta, progress, playerInset = 0, stream
 
   return (
     <Box
+      className="kt-sc-analysis"
       style={{
         position: "fixed",
         right: 12,

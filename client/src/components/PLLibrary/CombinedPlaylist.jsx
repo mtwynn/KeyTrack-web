@@ -245,6 +245,10 @@ let CombinedPlaylist = (props) => {
       withContext={props.withContext}
       extraFilter={props.extraFilter}
       onClearFilters={props.onClearFilters}
+      aside={props.aside}
+      stage={props.stage}
+      titleExtra={props.titleExtra}
+      paginate={props.paginate}
     />
   );
 };

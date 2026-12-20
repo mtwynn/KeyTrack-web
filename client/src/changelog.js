@@ -1,5 +1,23 @@
 const changelog = [
   {
+    version: "1.30.0",
+    date: "12/20/26",
+    changes: [
+      {
+        type: "feature",
+        desc: "Set crates with a YouTube video now play it right in the crate: pinned beside the list on wide screens and on top on phones. Click any time in the set to jump the video there. Follow keeps the moment playing in view, lit up with its key on a Camelot wheel, and Up next shows the moments coming with their keys and key changes.",
+      },
+      {
+        type: "improvement",
+        desc: "One sound at a time: playing a track pauses the set's video (Resume video picks it back up), and starting the video pauses the Spotify or SoundCloud player. The video picks up where you left it on each device, and a video that can't play outside YouTube opens there at the time you click.",
+      },
+      {
+        type: "bugfix",
+        desc: "Set crates now show the key change into a moment after a SoundCloud track too.",
+      },
+    ],
+  },
+  {
     version: "1.29.2",
     date: "12/20/26",
     changes: [

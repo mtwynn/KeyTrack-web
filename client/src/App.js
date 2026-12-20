@@ -200,7 +200,7 @@ const BottomPlayer = React.memo(({ token, getOAuthToken, callback, generation, u
 // the waveform + logo. Shown instead of the Spotify player while a SC track is
 // active (one source plays at a time); no explicit close (see render).
 const SC_VOLUME_KEY = 'keytrack_sc_volume';
-const ScBottomPlayer = ({ track }) => {
+const ScBottomPlayer = ({ track, pauseSignal, onPlay }) => {
   const iframeRef = React.useRef(null);
   const widgetRef = React.useRef(null);
   // The currently-loaded track URL, seeded to the mount track (which the iframe
@@ -217,6 +217,8 @@ const ScBottomPlayer = ({ track }) => {
   });
   const volumeRef = React.useRef(volume);
   volumeRef.current = volume;
+  const onPlayRef = React.useRef(onPlay);
+  onPlayRef.current = onPlay;
   // Volume popover anchor (the speaker icon). Click → vertical slider above it.
   const [volAnchor, setVolAnchor] = React.useState(null);
   const VolIcon = volume === 0 ? VolumeOff : volume < 50 ? VolumeDown : VolumeUp;
@@ -230,6 +232,10 @@ const ScBottomPlayer = ({ track }) => {
         if (cancelled || !window.SC || !iframeRef.current) return;
         const w = window.SC.Widget(iframeRef.current);
         widgetRef.current = w;
+        // Tell App it started (a set's video pauses).
+        w.bind(window.SC.Widget.Events.PLAY, () => {
+          if (onPlayRef.current) onPlayRef.current();
+        });
         w.bind(window.SC.Widget.Events.READY, () => {
           w.setVolume(volumeRef.current);
           const current = scTrackUrl(trackRef.current);
@@ -252,6 +258,12 @@ const ScBottomPlayer = ({ track }) => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Pause when App asks (a set's video started playing); not on mount.
+  const mountPause = React.useRef(pauseSignal);
+  React.useEffect(() => {
+    if (pauseSignal !== mountPause.current && widgetRef.current) widgetRef.current.pause();
+  }, [pauseSignal]);
 
   // Swap tracks imperatively (no iframe re-mount) when the prop changes.
   React.useEffect(() => {
@@ -414,6 +426,11 @@ class App extends React.Component {
       },
       // Bumped to start a new Spotify player after an authentication error.
       spotifyPlayerKey: 0,
+      // Ticks each time Spotify or SoundCloud starts playing, so a set's
+      // video pauses (one sound at a time).
+      appAudioStarts: 0,
+      // Ticks to pause the SoundCloud bar (a set's video started playing).
+      scPauseSignal: 0,
       // The SoundCloud track currently in the bottom player bar (null = the
       // Spotify player owns the bar instead). One source plays at a time.
       scNowPlaying: null,
@@ -454,6 +471,9 @@ class App extends React.Component {
     this.scheduleTokenRefresh = this.scheduleTokenRefresh.bind(this);
     this.spotifyPlayerToken = this.spotifyPlayerToken.bind(this);
     this.handleSpotifyPlayer = this.handleSpotifyPlayer.bind(this);
+    this.pauseAppAudio = this.pauseAppAudio.bind(this);
+    this.noteAppAudioStart = this.noteAppAudioStart.bind(this);
+    this.spotifyPlaying = false;
     this.spotifyTokens = makeTokenSource({
       read: () => getHashParams('spotify', isProduction),
       refresh: () => this.requestAccessToken(),
@@ -669,6 +689,16 @@ class App extends React.Component {
   // row, so a token Spotify keeps rejecting can't loop.
   handleSpotifyPlayer(state) {
     if (state.status === STATUS.READY) this.playerRecoveries = 0;
+    // Keep the play flag in step with the player (its own buttons change it
+    // too), and note when Spotify starts so a set's video can pause.
+    if (state.type === TYPE.PLAYER) {
+      const playing = !!state.isPlaying;
+      if (playing && !this.spotifyPlaying) this.noteAppAudioStart();
+      this.spotifyPlaying = playing;
+      if (playing !== this.state.player.isPlaying) {
+        this.setState((s) => ({ player: { ...s.player, isPlaying: playing } }));
+      }
+    }
     if (
       state.type !== TYPE.STATUS ||
       state.status !== STATUS.ERROR ||
@@ -688,6 +718,18 @@ class App extends React.Component {
           player: { ...s.player, isPlaying: false },
         }))
       );
+  }
+
+  // Silence KeyTrack's players: a set's video started playing.
+  pauseAppAudio() {
+    this.setState((s) => ({
+      player: { ...s.player, isPlaying: false },
+      scPauseSignal: s.scPauseSignal + 1,
+    }));
+  }
+
+  noteAppAudioStart() {
+    this.setState((s) => ({ appAudioStarts: s.appAudioStarts + 1 }));
   }
 
   async getUserPlaylists() {
@@ -1452,6 +1494,8 @@ class App extends React.Component {
                 onOpenSet={this.openSet}
                 setCount={this.state.set.length}
                 bottomInset={this.state.playerHeight}
+                onPauseAppAudio={this.pauseAppAudio}
+                appAudioStarts={this.state.appAudioStarts}
               />
             ) : this.state.showDisco ? (
               <DiscoSearch bottomInset={this.state.playerHeight} />
@@ -1856,7 +1900,11 @@ class App extends React.Component {
           {this.state.scNowPlaying && (
             // No explicit close: playing a Spotify track clears scNowPlaying
             // (updatePlayer), and playing another SC track just swaps.
-            <ScBottomPlayer track={this.state.scNowPlaying} />
+            <ScBottomPlayer
+              track={this.state.scNowPlaying}
+              pauseSignal={this.state.scPauseSignal}
+              onPlay={this.noteAppAudioStart}
+            />
           )}
 
           {/* DiscoSearch crates and the link review queue open over any view,

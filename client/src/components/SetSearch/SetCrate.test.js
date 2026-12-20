@@ -4,6 +4,7 @@ import path from "path";
 import { render, screen, fireEvent } from "@testing-library/react";
 
 import { parseTracklist } from "../../utils/setsearch/parse";
+import { savePosition } from "../../utils/setsearch/theater";
 import { initialEntries } from "../../utils/setsearch/importer";
 import SetCrate from "./SetCrate";
 
@@ -49,15 +50,20 @@ async function until(ok, ms = 4000) {
   }
 }
 
-async function open() {
-  render(<SetCrate id="s1" summary={{ title: "Dabin at Red Rocks", status: "done", source: { kind: "paste" } }} onClose={() => {}} updatePlayer={updatePlayer} onPlaySoundcloud={onPlaySoundcloud} userId="u1" />);
+async function open(source = { kind: "paste" }, props = {}) {
+  const view = render(
+    <SetCrate id="s1" summary={{ title: "Dabin at Red Rocks", status: "done", source }} onClose={() => {}} updatePlayer={updatePlayer} onPlaySoundcloud={onPlaySoundcloud} userId="u1" {...props} />
+  );
   await until(() => bodyRows().length > 0, 8000);
+  return view;
 }
 
 describe("SetCrate in the shared crate view", () => {
   it("lists every play in set order, with times and w/ layers", async () => {
     await open();
     expect(document.querySelector("thead th").textContent).toBe("Time");
+    // Without a video, times are just times.
+    expect(document.querySelector('[aria-label^="Play the video"]')).toBeNull();
     const rows = bodyRows();
     expect(rows[0].textContent).toContain("0:00");
     expect(rows[0].textContent).toContain("In The End (Stay In Bloom III Intro Mix)");
@@ -149,5 +155,164 @@ describe("SetCrate in the shared crate view", () => {
     const layered = rowWith("Komorebi")[0];
     expect(layered.textContent).toContain("w/ In The End (Stay In Bloom III Intro Mix)");
     expect(layered.textContent).toContain("0:00");
+  });
+});
+
+// A stand-in for the YouTube IFrame Player API: swaps its element for a frame
+// and is ready right away; seek, play and pause report state changes like the
+// real one.
+let mockPlayers;
+class FakePlayer {
+  constructor(el, opts) {
+    this.opts = opts;
+    this.time = opts.playerVars.start || 0;
+    this.seekTo = jest.fn((s) => {
+      this.time = s;
+    });
+    // A stalled player buffers and never gets to playing.
+    this.playVideo = jest.fn(() => this.opts.events.onStateChange({ data: this.stalled ? 3 : 1 }));
+    this.pauseVideo = jest.fn(() => this.opts.events.onStateChange({ data: 2 }));
+    this.frame = document.createElement("iframe");
+    el.replaceWith(this.frame);
+    this.destroy = jest.fn(() => this.frame.remove());
+    mockPlayers.push(this);
+    setTimeout(() => opts.events.onReady({ target: this }), 0);
+  }
+  getCurrentTime() {
+    return this.time;
+  }
+}
+
+describe("SetCrate theater for a set with a YouTube video", () => {
+  const video = { kind: "paste", url: "https://www.youtube.com/watch?v=LjEvYcep_A4", videoId: "LjEvYcep_A4" };
+  const matchMedia = window.matchMedia;
+  // Wide screens put the video beside the list; narrow ones on top of it.
+  const screenIs = (wide) => {
+    window.matchMedia = (query) => ({ matches: wide ? /min-width:\s*1100px/.test(query) : /max-width/.test(query), media: query, addListener() {}, removeListener() {} });
+  };
+  const moment = (ts) => parsed.moments.findIndex((m) => m.ts === ts);
+  // Role queries are too slow over every row's buttons.
+  const timeButton = (ts) => document.querySelector(`button[aria-label="Play the video from ${ts}"]`);
+  const leadRow = (ts) => timeButton(ts).closest("tr");
+  const ready = () => until(() => mockPlayers.length > 0 && mockPlayers[mockPlayers.length - 1].opts.events && true);
+
+  beforeEach(() => {
+    mockPlayers = [];
+    window.YT = { Player: FakePlayer };
+    window.localStorage.clear();
+    screenIs(true);
+  });
+  afterEach(() => {
+    delete window.YT;
+    window.matchMedia = matchMedia;
+  });
+
+  it("plays the video from a time, lights that moment up and lists what's next", async () => {
+    const onPauseAppAudio = jest.fn();
+    await open(video, { onPauseAppAudio });
+    await ready();
+    await new Promise((r) => setTimeout(r, 10));
+    fireEvent.click(timeButton("12:15"));
+    const player = mockPlayers[0];
+    expect(player.seekTo).toHaveBeenCalledWith(parsed.moments[moment("12:15")].t, true);
+    expect(player.playVideo).toHaveBeenCalled();
+    // One sound at a time: KeyTrack's players pause.
+    expect(onPauseAppAudio).toHaveBeenCalledTimes(1);
+    await until(() => leadRow("12:15").style.background !== "");
+    expect(leadRow("12:15").style.background).toBe("rgba(30, 215, 96, 0.12)");
+    expect(leadRow("13:00").style.background).not.toBe("rgba(30, 215, 96, 0.12)");
+    expect(screen.getByText("Up next")).toBeTruthy();
+    const cards = Array.from(document.querySelectorAll("aside button")).filter((b) => /^\d/.test(b.textContent));
+    expect(cards.map((c) => c.textContent.slice(0, 5))).toEqual(["13:00", "14:00", "15:00", "17:32"]);
+    // The SoundCloud analysis card moves clear of the video's column.
+    expect(document.body.classList.contains("kt-theater-aside")).toBe(true);
+  });
+
+  it("lights a moment up as soon as its time is clicked, before the video plays", async () => {
+    await open(video);
+    await ready();
+    await new Promise((r) => setTimeout(r, 10));
+    mockPlayers[0].stalled = true;
+    fireEvent.click(timeButton("12:15"));
+    await until(() => leadRow("12:15").style.background === "rgba(30, 215, 96, 0.12)");
+  });
+
+  it("keeps the moment playing in view until the list is scrolled by hand", async () => {
+    const scrollBy = jest.fn();
+    Element.prototype.scrollBy = scrollBy;
+    try {
+      await open(video);
+      await ready();
+      await new Promise((r) => setTimeout(r, 10));
+      fireEvent.click(timeButton("12:15"));
+      await until(() => scrollBy.mock.calls.length > 0);
+      expect(scrollBy.mock.instances[0].classList.contains("MuiDialog-paper")).toBe(true);
+      fireEvent.wheel(leadRow("13:00"));
+      expect(screen.getByText("Follow").getAttribute("aria-pressed")).toBe("false");
+      // The video plays on without moving the list, until Follow is back on.
+      mockPlayers[0].time = parsed.moments[moment("15:00")].t;
+      await until(() => leadRow("15:00").style.background !== "");
+      expect(scrollBy).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByText("Follow"));
+      await until(() => scrollBy.mock.calls.length === 2);
+    } finally {
+      delete Element.prototype.scrollBy;
+    }
+  });
+
+  it("pauses the video for a track and resumes it, and pauses when KeyTrack's players start", async () => {
+    const view = await open(video, { appAudioStarts: 0 });
+    await ready();
+    await new Promise((r) => setTimeout(r, 10));
+    fireEvent.click(timeButton("0:00"));
+    const player = mockPlayers[0];
+    fireEvent.click(rowWith("Summer's Gone")[0]);
+    expect(updatePlayer).toHaveBeenCalledWith(["spotify:track:sg"], true);
+    expect(player.pauseVideo).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByText("Resume video"));
+    expect(player.playVideo).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Resume video")).toBeNull();
+    // The Spotify or SoundCloud bar started on its own.
+    view.rerender(
+      <SetCrate id="s1" summary={{ title: "Dabin at Red Rocks", status: "done", source: video }} onClose={() => {}} updatePlayer={updatePlayer} onPlaySoundcloud={onPlaySoundcloud} userId="u1" appAudioStarts={1} />
+    );
+    expect(player.pauseVideo).toHaveBeenCalledTimes(2);
+  });
+
+  it("picks up where the video was left on this device", async () => {
+    savePosition("s1", parsed.moments[moment("12:15")].t + 20);
+    await open(video);
+    await ready();
+    expect(mockPlayers[0].opts.playerVars.start).toBe(parsed.moments[moment("12:15")].t + 20);
+    await until(() => leadRow("12:15").style.background === "rgba(30, 215, 96, 0.12)");
+  });
+
+  it("puts the video on top on narrow screens, and a time brings a hidden video back", async () => {
+    screenIs(false);
+    await open(video);
+    await ready();
+    expect(document.querySelector("aside")).toBeNull();
+    expect(document.body.classList.contains("kt-theater-aside")).toBe(false);
+    expect(screen.getByText("NEXT")).toBeTruthy();
+    fireEvent.click(screen.getByText("Hide video"));
+    expect(mockPlayers[0].destroy).toHaveBeenCalled();
+    fireEvent.click(timeButton("1:30"));
+    await until(() => mockPlayers.length === 2);
+    await until(() => mockPlayers[1].seekTo.mock.calls.length > 0);
+    expect(mockPlayers[1].seekTo).toHaveBeenCalledWith(90, true);
+    expect(screen.getByText("Hide video")).toBeTruthy();
+  });
+
+  it("offers YouTube when the video can't play here", async () => {
+    const openWindow = jest.spyOn(window, "open").mockImplementation(() => null);
+    await open(video);
+    await ready();
+    mockPlayers[0].opts.events.onError({ data: 150 });
+    const link = (await screen.findByText(/Watch on YouTube/)).closest("a");
+    expect(link.getAttribute("href")).toBe("https://www.youtube.com/watch?v=LjEvYcep_A4");
+    // YouTube's own error frame doesn't linger under the message.
+    expect(document.querySelector("iframe")).toBeNull();
+    fireEvent.click(timeButton("1:30"));
+    expect(openWindow).toHaveBeenCalledWith("https://www.youtube.com/watch?v=LjEvYcep_A4&t=90s", "_blank", "noopener,noreferrer");
   });
 });

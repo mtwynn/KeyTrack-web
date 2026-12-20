@@ -1,5 +1,5 @@
 import React from "react";
-import { CircularProgress, Dialog, IconButton, makeStyles } from "@material-ui/core";
+import { CircularProgress, Dialog, IconButton, makeStyles, useMediaQuery, useTheme } from "@material-ui/core";
 import Close from "@material-ui/icons/Close";
 
 import CombinedPlaylist from "../PLLibrary/CombinedPlaylist";
@@ -9,6 +9,10 @@ import { crateInputs, setFilterOf, withContext, keyChange, camelotOf } from "../
 import { countsOf } from "../../utils/setsearch/importer";
 import { HERO_BLACK } from "../DiscoSearch/DiscoBits";
 import { useSetSearch } from "./SetSearchContext";
+import { momentAt, upNext, watchUrl } from "../../utils/setsearch/theater";
+import KeyWheel from "./KeyWheel";
+import Theater from "./Theater";
+import { TheaterAside, TheaterStage, useTheaterStyles } from "./SetTheater";
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const pill = {
@@ -44,8 +48,33 @@ const useStyles = makeStyles((theme) => {
     tog: { ...pill, background: "transparent", border: "1px solid rgba(255,255,255,0.3)", "&:hover": { background: "rgba(255,255,255,0.1)" } },
     togOn: { background: "#1ed760", borderColor: "#1ed760", color: "#08210f", "&:hover": { background: "#1ed760" } },
     time: { fontWeight: 800, fontVariantNumeric: "tabular-nums", fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" },
-    leadLine: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 4, "& > span": { marginTop: 0 } },
-    rel: { display: "block", width: "fit-content", marginTop: 6, fontSize: 11, fontWeight: 800, borderRadius: 999, padding: "1px 8px", border: "1px solid currentColor", whiteSpace: "nowrap" },
+    // A time in a set with a video: plays the video from there.
+    timeBtn: {
+      appearance: "none",
+      font: "inherit",
+      cursor: "pointer",
+      display: "inline-flex",
+      alignItems: "center",
+      height: 26,
+      padding: "0 10px",
+      borderRadius: 999,
+      border: `1.5px solid ${dark ? "#3be07a" : "#15803d"}`,
+      background: "transparent",
+      color: dark ? "#3be07a" : "#15803d",
+      // Its own size: on phones it sits in the title, which grows while playing.
+      fontSize: "0.875rem",
+      fontWeight: 800,
+      fontVariantNumeric: "tabular-nums",
+      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+      whiteSpace: "nowrap",
+      "&:hover": { background: "rgba(30,215,96,0.12)" },
+    },
+    timeNow: { background: "#1ed760", borderColor: "#1ed760", color: "#08210f", "&:hover": { background: "#1ed760" } },
+    leadCol: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6 },
+    leadLine: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 4, "& > span": { margin: 0 } },
+    hideBtn: { ...pill, background: "transparent", border: "1px solid rgba(255,255,255,0.3)", marginRight: 4 },
+    mapSeek: { cursor: "pointer" },
+    rel: { display: "block", width: "fit-content", fontSize: 11, fontWeight: 800, borderRadius: 999, padding: "1px 8px", border: "1px solid currentColor", whiteSpace: "nowrap" },
     relOk: { color: dark ? "#3be07a" : "#15803d" },
     relJump: { color: dark ? "#fbbf24" : "#b45309" },
     with: { color: theme.palette.text.secondary, fontWeight: 600, marginRight: 6, paddingLeft: 14 },
@@ -81,22 +110,71 @@ function leadCamelots(entries, analysis) {
   return out;
 }
 
-function SetMap({ moments, camelots, classes }) {
+// What each moment's lead is called, by whom, and how many tracks it's mixed
+// with, for what's up next.
+const shownTitle = (e) => {
+  let t = e.listed || e.title || "";
+  (e.flags.djOnly || []).forEach((d) => {
+    t = t.replace(`(${d})`, "");
+  });
+  return t.replace(/\s{2,}/g, " ").trim();
+};
+function leadInfo(entries) {
+  const out = {};
+  entries.forEach((e) => {
+    const o = out[e.moment] || (out[e.moment] = { layers: 0 });
+    if (e.layer !== "a") o.layers += 1;
+    else {
+      o.title = shownTitle(e);
+      o.artists = e.artists.join(", ") + (e.featured && e.featured.length ? ` ft. ${e.featured.join(", ")}` : "");
+    }
+  });
+  return out;
+}
+
+// Follow: center a row in the part of the list that the sticky bars and the
+// bottom player leave visible (its top, when it's taller than that).
+function scrollToRow(row, bottomInset) {
+  const pane = row.closest(".MuiDialog-paper");
+  if (!pane || !pane.scrollBy) return;
+  const box = pane.getBoundingClientRect();
+  const bar = pane.querySelector(".kt-crate-filters");
+  // Where the list starts once the bar is pinned, wherever it is now.
+  const top = box.top + (bar ? (parseFloat(getComputedStyle(bar).top) || 0) + bar.offsetHeight : 0);
+  const room = Math.min(box.bottom, window.innerHeight - (bottomInset || 0)) - top;
+  const r = row.getBoundingClientRect();
+  const to = r.height > room ? top + 8 : top + (room - r.height) / 2;
+  pane.scrollBy({ top: r.top - to, behavior: "smooth" });
+}
+
+function SetMap({ moments, camelots, classes, now, onSeek }) {
   const last = moments.length ? moments[moments.length - 1].t : null;
   const timed = moments.every((m) => m.t != null);
+  // With a video, a click on the map plays it from that moment.
+  const seek = (e) => {
+    const i = Number(e.target.dataset.i);
+    if (Number.isInteger(i)) onSeek(i);
+  };
   return (
-    <div className={classes.map} aria-hidden="true">
+    <div className={cx(classes.map, onSeek && classes.mapSeek)} aria-hidden="true" onClick={onSeek ? seek : undefined}>
       {moments.map((m, i) => {
         const next = i + 1 < moments.length ? moments[i + 1].t : (last || 0) + 120;
         const c = camelotColor(camelots[i]);
         const grow = timed ? Math.max(1, next - m.t) : 1;
-        return <i key={i} className={classes.seg} style={{ flex: `${grow} 1 0`, background: c ? c.bg : "rgba(255,255,255,0.16)" }} />;
+        return (
+          <i
+            key={i}
+            data-i={i}
+            className={classes.seg}
+            style={{ flex: `${grow} 1 0`, background: c ? c.bg : "rgba(255,255,255,0.16)", boxShadow: i === now ? "inset 0 0 0 2px #fff" : undefined }}
+          />
+        );
       })}
     </div>
   );
 }
 
-export default function SetCrate({ id, summary, onClose, token, userId, updatePlayer, onPlaySoundcloud, onAddToSet, onOpenSet, setCount, bottomInset }) {
+export default function SetCrate({ id, summary, onClose, token, userId, updatePlayer, onPlaySoundcloud, onAddToSet, onOpenSet, setCount, bottomInset, onPauseAppAudio, appAudioStarts }) {
   const classes = useStyles();
   const ss = useSetSearch();
   const { analysis } = useScAnalysis();
@@ -130,6 +208,143 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
   const inputs = React.useMemo(() => (entries ? crateInputs(entries, moments) : null), [entries, moments]);
   const counts = React.useMemo(() => (entries ? countsOf(entries) : null), [entries]);
   const camelots = React.useMemo(() => (entries ? leadCamelots(entries, analysis) : {}), [entries, analysis]);
+  const leads = React.useMemo(() => (entries ? leadInfo(entries) : {}), [entries]);
+
+  // The set's video, when it has one: a theater pinned beside the list, or on
+  // top of it on portrait screens, whose times play it from there. A video on
+  // top must stay 200px tall (YouTube's minimum), which on a landscape screen
+  // would leave no room for the list.
+  const theme = useTheme();
+  const nowTint = theme.palette.type === "dark" ? "rgba(30,215,96,0.16)" : "rgba(30,215,96,0.12)";
+  const videoId = (summary.source && summary.source.videoId) || null;
+  const theaterOn = !!videoId;
+  const timed = !!(moments && moments.some((m) => m.t != null));
+  const wide = useMediaQuery("(min-width:1100px), (min-width:660px) and (orientation:landscape)", { noSsr: true });
+  const tc = useTheaterStyles();
+  const theaterRef = React.useRef(null);
+  const [now, setNow] = React.useState(-1);
+  const [follow, setFollow] = React.useState(true);
+  const [hidden, setHidden] = React.useState(false);
+  const [resume, setResume] = React.useState(false);
+  const [videoFailed, setVideoFailed] = React.useState(false);
+  const nowRef = React.useRef(-1);
+  const playingRef = React.useRef(false);
+  const hiddenRef = React.useRef(hidden);
+  hiddenRef.current = hidden;
+  const queuedSeek = React.useRef(null);
+  const momentsRef = React.useRef(moments);
+  momentsRef.current = moments;
+
+  const onTime = React.useCallback((t) => {
+    const i = momentAt(momentsRef.current, t);
+    if (i !== nowRef.current) {
+      nowRef.current = i;
+      setNow(i);
+    }
+  }, []);
+  const onPlayingChange = React.useCallback(
+    (playing) => {
+      playingRef.current = playing;
+      if (!playing) return;
+      // One sound at a time: the video silences KeyTrack's players.
+      setResume(false);
+      if (onPauseAppAudio) onPauseAppAudio();
+    },
+    [onPauseAppAudio]
+  );
+  const onVideoFailed = React.useCallback(() => setVideoFailed(true), []);
+
+  // Play the video from a moment (on YouTube, when it can't play here).
+  const seekMoment = React.useCallback(
+    (i) => {
+      const m = momentsRef.current && momentsRef.current[i];
+      if (!m || m.t == null) return;
+      setFollow(true);
+      if (videoFailed) window.open(watchUrl(videoId, m.t), "_blank", "noopener,noreferrer");
+      else if (hiddenRef.current) {
+        queuedSeek.current = m.t;
+        setHidden(false);
+      } else if (theaterRef.current) theaterRef.current.seek(m.t);
+    },
+    [videoFailed, videoId]
+  );
+  React.useEffect(() => {
+    if (hidden || queuedSeek.current == null || !theaterRef.current) return;
+    theaterRef.current.seek(queuedSeek.current);
+    queuedSeek.current = null;
+  }, [hidden]);
+
+  // A track starting pauses the video; Resume video picks it back up.
+  const pauseVideo = React.useCallback(() => {
+    if (!playingRef.current || !theaterRef.current) return;
+    theaterRef.current.pause();
+    setResume(true);
+  }, []);
+  const playSpotify = React.useCallback(
+    (uris, isPlaying) => {
+      pauseVideo();
+      updatePlayer(uris, isPlaying);
+    },
+    [pauseVideo, updatePlayer]
+  );
+  const playSoundcloud = React.useCallback(
+    (track) => {
+      pauseVideo();
+      onPlaySoundcloud(track);
+    },
+    [pauseVideo, onPlaySoundcloud]
+  );
+  const audioStarts = React.useRef(appAudioStarts);
+  React.useEffect(() => {
+    if (appAudioStarts === audioStarts.current) return;
+    audioStarts.current = appAudioStarts;
+    pauseVideo();
+  }, [appAudioStarts, pauseVideo]);
+
+  const hideVideo = React.useCallback(() => {
+    playingRef.current = false;
+    setResume(false);
+    setHidden(true);
+  }, []);
+  const showVideo = React.useCallback(() => setHidden(false), []);
+  const resumeVideo = React.useCallback(() => theaterRef.current && theaterRef.current.play(), []);
+  const toggleFollow = React.useCallback(() => setFollow((f) => !f), []);
+
+  // Follow keeps the moment playing in view, until the list is scrolled by hand.
+  const followKeys = React.useMemo(() => {
+    const out = {};
+    (entries || []).forEach((e) => {
+      const keys = out[e.moment] || (out[e.moment] = []);
+      if (e.layer === "a") keys.unshift(`e${e.order}`, `c${e.order}`);
+      else keys.push(`e${e.order}`);
+    });
+    return out;
+  }, [entries]);
+  React.useEffect(() => {
+    if (!theaterOn || !follow || now < 0) return;
+    const row = (followKeys[now] || []).map((k) => document.querySelector(`[data-rowkey="${k}"]`)).find(Boolean);
+    if (row) scrollToRow(row, bottomInset);
+  }, [theaterOn, follow, now, followKeys, bottomInset]);
+  React.useEffect(() => {
+    if (!theaterOn || !follow) return undefined;
+    const stop = (e) => {
+      const el = e.target;
+      const pane = el && el.closest && el.closest(".MuiDialog-paper");
+      if (!pane || !pane.querySelector(".kt-crate-filters")) return;
+      // Scrolling what's up next isn't scrolling the list (unless the aside
+      // has nothing to scroll, and the list moves instead).
+      const aside = el.closest("aside");
+      if (aside && aside.scrollHeight > aside.clientHeight + 1) return;
+      setFollow(false);
+    };
+    document.addEventListener("wheel", stop, { passive: true, capture: true });
+    document.addEventListener("touchmove", stop, { passive: true, capture: true });
+    return () => {
+      document.removeEventListener("wheel", stop, { capture: true });
+      document.removeEventListener("touchmove", stop, { capture: true });
+    };
+  }, [theaterOn, follow]);
+  const next = React.useMemo(() => (moments && timed ? upNext(moments, now) : []), [moments, timed, now]);
 
   const rowAdornment = React.useCallback(
     (item, ctx) => {
@@ -142,7 +357,21 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
       const whole = grouped && !ctx.filtered;
       // Without a Time column (phones), the time goes above the title.
       const inline = !ctx || !ctx.leadCell;
-      const time = s.ts ? <span className={classes.time}>{s.ts}</span> : null;
+      const isNow = theaterOn && now >= 0 && s.moment === now;
+      const time = !s.ts ? null : theaterOn && s.t != null ? (
+        <button
+          className={cx(classes.timeBtn, isNow && classes.timeNow)}
+          aria-label={`Play the video from ${s.ts}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            seekMoment(s.moment);
+          }}
+        >
+          ▶ {s.ts}
+        </button>
+      ) : (
+        <span className={classes.time}>{s.ts}</span>
+      );
       let change = null;
       if (whole && s.lead && s.prevLeadId && ctx.getKey) {
         const rel = keyChange(camelotOf(ctx.getKey(s.prevLeadId)), camelotOf(ctx.getKey(item.track.id)));
@@ -172,21 +401,30 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
         </>
       );
       const band = whole && s.moment % 2 === 1 ? { background: "rgba(127,127,127,0.06)" } : undefined;
-      const lead = grouped ? (s.lead && (time || change) ? <>{time}{change}</> : null) : time;
+      // The moment playing: its key on the wheel, with the move to the next.
+      const wheel =
+        isNow && s.lead && grouped && ctx.getKey ? (
+          <KeyWheel code={camelotOf(ctx.getKey(item.track.id))} next={s.nextLeadId ? camelotOf(ctx.getKey(s.nextLeadId)) : null} size={inline ? 60 : 84} />
+        ) : null;
+      const marks = grouped ? (s.lead && (time || change) ? <>{change}{time}</> : null) : time;
+      const nowStyle = isNow ? { background: nowTint } : null;
       return {
-        lead: inline ? null : lead,
+        lead: inline || !marks ? null : <div className={classes.leadCol}>{marks}{wheel}</div>,
+        // Phones: the wheel goes at the end of the cover art's line.
+        corner: inline ? wheel : null,
         before: (
           <>
-            {inline && lead && <span className={classes.leadLine}>{lead}</span>}
+            {inline && marks && <span className={classes.leadLine}>{marks}</span>}
             {grouped && !s.lead && <span className={classes.with}>w/</span>}
           </>
         ),
         below,
-        rowStyle: item.__context ? { opacity: 0.45 } : band,
-        leadStyle: { whiteSpace: "nowrap", verticalAlign: "top" },
+        rowStyle: item.__context ? { ...nowStyle, opacity: 0.45 } : nowStyle || band,
+        leadStyle: { whiteSpace: "nowrap", verticalAlign: "top", ...(isNow && s.lead ? { boxShadow: "inset 4px 0 0 #1ed760" } : null) },
+        titleStyle: isNow && s.lead && grouped ? { fontSize: "1.15rem" } : undefined,
       };
     },
-    [classes]
+    [classes, theaterOn, now, seekMoment, nowTint]
   );
 
   if (!inputs) {
@@ -228,7 +466,7 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
           </>
         )}
       </div>
-      <SetMap moments={moments} camelots={camelots} classes={classes} />
+      <SetMap moments={moments} camelots={camelots} classes={classes} now={theaterOn ? now : -1} onSeek={theaterOn && timed ? seekMoment : undefined} />
     </div>
   );
 
@@ -246,6 +484,33 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
       {chip("notFound", "Not found", counts.notFound)}
     </div>
   );
+
+  const player = theaterOn ? (
+    <Theater
+      ref={theaterRef}
+      setId={id}
+      videoId={videoId}
+      onTime={onTime}
+      onPlayingChange={onPlayingChange}
+      onFailed={onVideoFailed}
+      className={wide ? tc.player : tc.stagePlayer}
+    />
+  ) : null;
+  const theater = {
+    player,
+    hidden,
+    follow,
+    resume,
+    onFollow: timed ? toggleFollow : null,
+    onHide: hideVideo,
+    onShow: showVideo,
+    onResume: resumeVideo,
+    next,
+    moments,
+    leads,
+    camelots,
+    onSeek: seekMoment,
+  };
 
   return (
     <CombinedPlaylist
@@ -267,12 +532,22 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
       rowAdornment={rowAdornment}
       token={token}
       userId={userId}
-      updatePlayer={updatePlayer}
-      onPlaySoundcloud={onPlaySoundcloud}
+      updatePlayer={playSpotify}
+      onPlaySoundcloud={playSoundcloud}
       onAddToSet={onAddToSet}
       onOpenSet={onOpenSet}
       setCount={setCount}
       bottomInset={bottomInset}
+      paginate={false}
+      aside={theaterOn && wide ? <TheaterAside {...theater} /> : null}
+      stage={theaterOn && !wide ? <TheaterStage {...theater} /> : null}
+      titleExtra={
+        theaterOn && !wide ? (
+          <button className={classes.hideBtn} onClick={hidden ? showVideo : hideVideo}>
+            {hidden ? "Show video" : "Hide video"}
+          </button>
+        ) : null
+      }
     />
   );
 }
