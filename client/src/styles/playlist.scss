@@ -1,20 +1,25 @@
-// Search Bar
+// The crate view's filter bar (Playlist.jsx), which is always dark. Scoped to
+// it because dialogs and popovers sit on the theme's paper, where a white
+// focused label disappears in light mode.
+.kt-crate-filters {
+  // Search Bar
 
-.MuiInput-underline:before {
-  border-bottom: 2px solid #333 !important
-}
+  .MuiInput-underline:before {
+    border-bottom: 2px solid #333 !important
+  }
 
-.MuiInput-underline:after {
-  border-bottom: 2px solid #ddd !important
-}
+  .MuiInput-underline:after {
+    border-bottom: 2px solid #ddd !important
+  }
 
-// Filters
+  // Filters
 
-.MuiFormLabel-root {
-  color: #999 !important;
-}
+  .MuiFormLabel-root {
+    color: #999 !important;
+  }
 
-.MuiFormLabel-root.Mui-focused {
-  color: #fff !important;
+  .MuiFormLabel-root.Mui-focused {
+    color: #fff !important;
+  }
 }
 

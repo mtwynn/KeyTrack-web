@@ -782,8 +782,10 @@ let Playlist = (props) => {
           <AppBar className={classes.appBar}>{titleToolbar}</AppBar>
         )}
         {props.headerContent}
+        {/* kt-crate-filters: the bar's label and underline colors
+            (styles/playlist.scss). */}
         <AppBar
-          className={classes.appBar}
+          className={`${classes.appBar} kt-crate-filters`}
           style={props.headerContent ? { top: titleBarHeight } : undefined}
         >
           {!props.headerContent && titleToolbar}
