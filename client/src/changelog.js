@@ -1,5 +1,19 @@
 const changelog = [
   {
+    version: "1.31.1",
+    date: "12/20/26",
+    changes: [
+      {
+        type: "bugfix",
+        desc: "Set Search reads tracklists that put each time in brackets, like \"[00:00]\" or \"(00:00)\". The brackets used to stick to the track names on either side of each time, so most of those tracks came up Not found. Paste the tracklist again to get a clean crate.",
+      },
+      {
+        type: "improvement",
+        desc: "Stage notes written without brackets (\"SULLIVAN KING ON STAGE\") show as notes instead of joining the track name, and an artist's unnamed track (\"Crankdat - ID\") counts as an ID, with its artist, instead of being searched.",
+      },
+    ],
+  },
+  {
     version: "1.31.0",
     date: "12/20/26",
     changes: [
