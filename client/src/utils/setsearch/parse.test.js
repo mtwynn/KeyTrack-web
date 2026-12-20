@@ -73,7 +73,74 @@ describe("parseTracklist on the Dabin Red Rocks comment", () => {
   });
 });
 
+// The ILLENIUM Lost Lands comment writes each time in brackets ("[00:00]"),
+// linked or not, and its stage notes without brackets.
+const LL_RAW = fs.readFileSync(path.join(__dirname, "__fixtures__", "illenium-lost-lands-2026.txt"), "utf8");
+// As a text box gets it when copied from YouTube (link text only), and with
+// one time per line.
+const LL_PLAIN = LL_RAW.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+const LL_LINES = LL_PLAIN.replace(/\s+(?=\[\d{1,2}(?::\d{2}){1,2}\])/g, "\n");
+const llCount = (re) => (LL_RAW.match(re) || []).length;
+const LL_TIMES = llCount(/\[\[\d{1,2}(?::\d{2}){1,2}\]\(/g);
+const LL_WITH = llCount(/\sw\/\s/g);
+const LL_IDS = llCount(/ - ID(?= \[\[| w\/ |\s*$)/g);
+const LL_ON_STAGE = LL_RAW.match(/[A-Z][A-Z &]+ ON STAGE/g) || [];
+
+describe("parseTracklist on the ILLENIUM Lost Lands comment", () => {
+  const set = parseTracklist(LL_RAW);
+  const at = (ts, layer = "a") => {
+    const moment = set.moments.findIndex((m) => m.ts === ts);
+    return set.entries.find((e) => e.moment === moment && e.layer === layer);
+  };
+
+  it("reads times in brackets as times, linked or not, on one line or many", () => {
+    expect(LL_TIMES).toBe(46);
+    expect(set.moments).toHaveLength(LL_TIMES);
+    expect(set.entries).toHaveLength(LL_TIMES + LL_WITH);
+    expect(set.moments[0]).toMatchObject({ ts: "00:00", t: 0 });
+    expect(set.moments[LL_TIMES - 1]).toMatchObject({ ts: "1:00:05", t: toSeconds("1:00:05") });
+    expect(set.monotonic).toBe(true);
+    expect(parseTracklist(LL_PLAIN)).toEqual(set);
+    expect(parseTracklist(LL_LINES)).toEqual(set);
+  });
+
+  it("keeps the brackets off the tracks on either side of a time", () => {
+    set.entries.forEach((e) => {
+      [e.raw, e.listed, e.title, ...e.artists].forEach((s) => expect(s).not.toMatch(/[[\]]/));
+    });
+    expect(at("00:00")).toMatchObject({ artists: ["ILLENIUM"], title: "Lost Lands 2026 Intro" });
+    expect(at("2:45")).toMatchObject({ artists: ["HEKLER", "Saint Miller"], title: "RUN IT BACK" });
+    expect(at("8:55", "b")).toMatchObject({ artists: ["ILLENIUM", "Ellie Goulding"], title: "Don't Want Your Love (Acappella)" });
+  });
+
+  it("keeps stage notes without brackets as notes, and all-capitals titles as titles", () => {
+    expect(LL_ON_STAGE).toHaveLength(3);
+    expect(set.moments.flatMap((m) => m.notes)).toEqual(LL_ON_STAGE);
+    expect(set.entries.some((e) => /ON STAGE/.test(e.raw))).toBe(false);
+    expect(at("5:57", "b")).toMatchObject({ title: "Thicc Boi", flags: { idVersion: true } });
+    expect(at("51:24", "b")).toMatchObject({ artists: ["ILLENIUM"], title: "Nightlight" });
+    const caps = parseTracklist("0:00 HEKLER - RUN IT BACK 2:00 Ray Volpe - Throw It Up");
+    expect(caps.entries.map((e) => e.title)).toEqual(["RUN IT BACK", "Throw It Up"]);
+    expect(caps.moments.flatMap((m) => m.notes)).toEqual([]);
+  });
+
+  it("keeps an artist's unidentified track as an ID, with its artist", () => {
+    const ids = set.entries.filter((e) => e.flags.id);
+    expect(ids).toHaveLength(LL_IDS);
+    expect(at("34:14")).toMatchObject({ title: "ID", artists: ["Crankdat"], flags: { id: true } });
+    expect(at("40:00")).toMatchObject({ artists: ["ILLENIUM", "Wooli"], featured: ["Grabbitz"], flags: { id: true } });
+    ids.forEach((e) => expect(identityOf(e)).toBeNull());
+  });
+});
+
 describe("parseTracklist on other formats", () => {
+  it("reads times in parentheses", () => {
+    const set = parseTracklist("(0:00) Artist A - One (2:00) Artist B - Two (Someone Remix)");
+    expect(set.moments.map((m) => m.ts)).toEqual(["0:00", "2:00"]);
+    expect(set.entries.map((e) => e.title)).toEqual(["One", "Two"]);
+    expect(set.entries[1]).toMatchObject({ artists: ["Artist B"], type: "Remix", remixer: "Someone" });
+  });
+
   it("reads plain timestamped lines", () => {
     const set = parseTracklist("0:00 Artist A - One\n3:15 Artist B - Two w/ Artist C - Three\n1:02:03 Artist D - Four");
     expect(set.moments.map((m) => m.t)).toEqual([0, 195, 3723]);

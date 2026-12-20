@@ -35,6 +35,10 @@ export function normalizeText(raw) {
 // lookbehind: older Safari can't parse it.
 const TS = /(^|[^\d:])(\d{1,2}(?::\d{2}){1,2})(?![\d:])/g;
 
+// "[00:00]" or "(00:00)": a time in brackets reads as the time alone, so its
+// brackets don't end up on the tracks either side of it.
+const BRACKETED_TS = /\[\s*(\d{1,2}(?::\d{2}){1,2})\s*\]|\(\s*(\d{1,2}(?::\d{2}){1,2})\s*\)/g;
+
 export const toSeconds = (ts) => ts.split(":").reduce((acc, n) => acc * 60 + parseInt(n, 10), 0);
 
 const validStamp = (ts) => ts.split(":").slice(1).every((p) => parseInt(p, 10) < 60);
@@ -54,10 +58,13 @@ function findStamps(body) {
 const VERSION_WORDS = /\b(remix|rmx|edit|flip|refix|bootleg|vip|mix|rework|remake|mashup|version)\b/i;
 const NOTE_HINT = /\b(on stage|live|guitar|vocals|proposal|surprise|guest|b2b)\b/i;
 
+const SEPARATOR = /^[-–—|:]+$/;
+const capsWord = (w) => w === w.toUpperCase() && !/[()]/.test(w) && !SEPARATOR.test(w);
+
 // "[DABIN LIVE GUITAR]" or "[FROSTTOP ON STAGE]" describe the moment, not a track.
 function extractNotes(s) {
   const notes = [];
-  const text = s.replace(/\[([^\]]+)\]/g, (m, inner) => {
+  let text = s.replace(/\[([^\]]+)\]/g, (m, inner) => {
     const upper = inner === inner.toUpperCase() && /[A-Z]/.test(inner);
     if (upper && NOTE_HINT.test(inner) && !VERSION_WORDS.test(inner)) {
       notes.push(inner.trim());
@@ -65,6 +72,17 @@ function extractNotes(s) {
     }
     return m;
   });
+  // The same note without brackets, ending the moment: "… (ID Remix) SULLIVAN
+  // KING ON STAGE". Only after a ")" or a word with small letters, so an
+  // all-capitals title ("- RUN IT BACK") is never read as a note.
+  const words = text.trim().split(/\s+/);
+  let i = words.length;
+  while (i > 0 && capsWord(words[i - 1])) i -= 1;
+  const run = words.slice(i).join(" ");
+  if (i > 0 && !SEPARATOR.test(words[i - 1]) && words.length - i >= 2 && NOTE_HINT.test(run) && !VERSION_WORDS.test(run)) {
+    notes.push(run);
+    text = words.slice(0, i).join(" ");
+  }
   return { text, notes };
 }
 
@@ -102,6 +120,11 @@ function parseEntry(raw, prev) {
   const str = raw.trim().replace(/^[-–—|:]\s*/, "");
   if (/^id(\s*[-–—]\s*id)?$/i.test(str)) return { raw: str, id: true };
   const m = /^(.*?)\s+[-–—]\s+(.*)$/.exec(str);
+  // "Crankdat - ID": their track that nobody has named yet.
+  if (m && /^id$/i.test(m[2].trim())) {
+    const [by, ft] = m[1].split(/\s+(?:ft\.?|feat\.?|featuring)\s+/i);
+    return { raw: str, id: true, artists: splitArtists(by), featured: splitArtists(ft) };
+  }
   const artistPart = m ? m[1] : prev ? prev.artistPart : "";
   // "(MY BAD & SOUL VALIENT) Remix": a trailing type word belongs to the last part.
   const listed = (m ? m[2] : str).trim();
@@ -157,7 +180,7 @@ export function identityOf(e) {
  */
 export function parseTracklist(rawText) {
   const { text, links } = normalizeText(rawText);
-  const body = text.replace(/^\s*(tracklist|setlist|track list)\s*:?/i, " ");
+  const body = text.replace(/^\s*(tracklist|setlist|track list)\s*:?/i, " ").replace(BRACKETED_TS, (m, a, b) => ` ${a || b} `);
   const stamps = findStamps(body);
   const segments = [];
   if (stamps.length >= 2) {
@@ -196,7 +219,7 @@ export function parseTracklist(rawText) {
     moments.push({ t: seg.t, ts: seg.ts, notes });
     parsed.forEach((e, li) => {
       const entry = e.id
-        ? { order: entries.length + 1, moment, layer: String.fromCharCode(97 + li), raw: e.raw, listed: "ID", artists: [], featured: [], base: "ID", extras: [], title: "ID", type: "Original", remixer: null, baseVersion: null, flags: { id: true, idVersion: false, unreleased: false, djOnly: [], inferredArtist: false } }
+        ? { order: entries.length + 1, moment, layer: String.fromCharCode(97 + li), raw: e.raw, listed: "ID", artists: e.artists || [], featured: e.featured || [], base: "ID", extras: [], title: "ID", type: "Original", remixer: null, baseVersion: null, flags: { id: true, idVersion: false, unreleased: false, djOnly: [], inferredArtist: false } }
         : {
             order: entries.length + 1,
             moment,
