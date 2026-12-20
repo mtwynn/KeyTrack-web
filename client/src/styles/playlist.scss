@@ -23,3 +23,9 @@
   }
 }
 
+
+// Set crates with their video beside the list: the SoundCloud analysis card
+// keeps clear of that column (as wide as Playlist.jsx's AsideLayout).
+body.kt-theater-aside .kt-sc-analysis {
+  right: calc(clamp(280px, 34vw, 760px) + 12px) !important;
+}

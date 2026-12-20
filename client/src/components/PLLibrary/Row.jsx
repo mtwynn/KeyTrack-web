@@ -176,6 +176,7 @@ let Row = (props) => {
       key={item.track.id}
       hover
       style={rowStyle}
+      data-rowkey={item.__rowKey}
       onClick={(event) => props.handleRowClick(event, item)}
     >
       {props.leadCell && (
@@ -218,9 +219,10 @@ let Row = (props) => {
               ></Avatar>
             )}
             {addButton}
+            {adorn && adorn.corner && <span style={{ marginLeft: "auto" }}>{adorn.corner}</span>}
           </div>
         )}
-        <div style={{ fontWeight: "bold" }}>
+        <div style={{ fontWeight: "bold", ...(adorn && adorn.titleStyle) }}>
           {adorn && adorn.before}
           {item.track.name}
           {adorn && adorn.inline}

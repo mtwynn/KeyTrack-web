@@ -121,7 +121,7 @@ function SetCard({ set, running, classes, onOpen, onMenu, onResume }) {
   );
 }
 
-export default function SetSearch({ token, userId, updatePlayer, onPlaySoundcloud, onAddToSet, onOpenSet, setCount, bottomInset }) {
+export default function SetSearch({ token, userId, updatePlayer, onPlaySoundcloud, onAddToSet, onOpenSet, setCount, bottomInset, onPauseAppAudio, appAudioStarts }) {
   const classes = useStyles();
   const ss = useSetSearch();
   const { ensureLoaded } = ss;
@@ -262,6 +262,8 @@ export default function SetSearch({ token, userId, updatePlayer, onPlaySoundclou
           onOpenSet={onOpenSet}
           setCount={setCount}
           bottomInset={bottomInset}
+          onPauseAppAudio={onPauseAppAudio}
+          appAudioStarts={appAudioStarts}
         />
       )}
     </div>

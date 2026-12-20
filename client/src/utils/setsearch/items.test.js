@@ -65,6 +65,15 @@ describe("crateInputs", () => {
     const after = r.find((i) => i.__set.lead && i.__set.moment === parsed.entries.find((e) => e.title === "Summer's Gone" && e.layer === "a").moment + 1);
     expect(after.__set.prevLeadId).toBe("sg");
   });
+
+  it("names neighboring leads the way the crate lists them, SoundCloud tracks by URN", () => {
+    const flutters = parsed.entries.find((e) => e.remixer === "4URA");
+    const sc = { status: "matched", source: "soundcloud", track: { urn: "soundcloud:tracks:9", id: 9, title: "Flutters (4URA Remix)", user: { username: "4URA" } } };
+    const r = rows(crateInputs(entries.map((e) => (e.order === flutters.order ? { ...e, match: sc } : e)), parsed.moments));
+    const leadOf = (m) => r.find((i) => i.__set.lead && i.__set.moment === m);
+    expect(leadOf(flutters.moment + 1).__set.prevLeadId).toBe("soundcloud:tracks:9");
+    expect(leadOf(flutters.moment - 1).__set.nextLeadId).toBe("soundcloud:tracks:9");
+  });
 });
 
 describe("withContext", () => {

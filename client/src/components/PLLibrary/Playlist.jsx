@@ -275,6 +275,69 @@ const HeadSortLabel = withStyles({
   icon: { color: "inherit !important" },
 })(TableSortLabel);
 
+// Set crates on wide or landscape screens: a column pinned beside the list,
+// just below the sticky bars. Without one, the list renders exactly as before.
+function AsideLayout({ aside, top, bottomInset, listRef, children }) {
+  if (!aside) return children;
+  return (
+    <div style={{ display: "flex", alignItems: "flex-start" }}>
+      <div ref={listRef} style={{ flex: 1, minWidth: 0 }}>{children}</div>
+      <aside
+        style={{
+          position: "sticky",
+          top,
+          flex: "none",
+          width: "clamp(280px, 34vw, 760px)",
+          maxHeight: `calc(100vh - ${top + (bottomInset || 0)}px)`,
+          overflowY: "auto",
+        }}
+      >
+        {aside}
+      </aside>
+    </div>
+  );
+}
+
+// Beside an aside the table has less room than the screen, so it lays out for
+// the room it has: when it would spill under the aside, Released and Energy go
+// first (1), then rows stack as on phones (2). It steps back up once the list
+// is as wide as that layout needed.
+function useTableFit(on) {
+  const [fit, setFit] = React.useState(0);
+  const fitRef = React.useRef(0);
+  const needs = React.useRef([]);
+  const observer = React.useRef(null);
+  const listRef = React.useCallback((list) => {
+    if (observer.current) observer.current.disconnect();
+    observer.current = null;
+    if (!list || typeof ResizeObserver === "undefined") return;
+    let table = null;
+    const check = () => {
+      const now = list.querySelector("table");
+      if (now !== table) {
+        if (table) observer.current.unobserve(table);
+        table = now;
+        if (table) observer.current.observe(table);
+      }
+      if (!table) return;
+      const room = list.clientWidth;
+      const f = fitRef.current;
+      let next = f;
+      if (table.offsetWidth > room + 1 && f < 2) {
+        needs.current[f] = table.offsetWidth;
+        next = f + 1;
+      } else if (f > 0 && room >= (needs.current[f - 1] || Infinity)) next = f - 1;
+      if (next === f) return;
+      fitRef.current = next;
+      setFit(next);
+    };
+    observer.current = new ResizeObserver(check);
+    observer.current.observe(list);
+    check();
+  }, []);
+  return [on ? fit : 0, listRef];
+}
+
 let Playlist = (props) => {
   const classes = useStyles();
   const theme = useTheme();
@@ -342,6 +405,25 @@ let Playlist = (props) => {
   };
 
   let topRef = React.createRef();
+
+  // Set crates: the sticky filter bar's height, so a side column pins right
+  // below it (the bar grows when its filters wrap).
+  const [filtersHeight, setFiltersHeight] = React.useState(0);
+  const filtersObserver = React.useRef(null);
+  const filtersRef = React.useCallback((el) => {
+    if (filtersObserver.current) filtersObserver.current.disconnect();
+    filtersObserver.current = null;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    filtersObserver.current = new ResizeObserver(() => setFiltersHeight(el.offsetHeight));
+    filtersObserver.current.observe(el);
+    setFiltersHeight(el.offsetHeight);
+  }, []);
+
+  // The table's columns follow the room it has (the screen, or less beside an
+  // aside).
+  const [tableFit, listRef] = useTableFit(!!props.aside);
+  const tableMobile = isMobile || tableFit === 2;
+  const tableTablet = isTablet || tableFit > 0;
 
   let handleChange = _.debounce((event) => {
     event.persist();
@@ -439,6 +521,8 @@ let Playlist = (props) => {
   // which froze opening the Set/Calculator for seconds on large crates.
   const [page, setPage] = React.useState(0);
   const [rowsPerPage, setRowsPerPage] = React.useState(100);
+  // Set crates list every row, so the playing moment is always in the list.
+  const paginate = props.paginate !== false;
 
   // Sort once per data change (not on every render), on a copy so we don't
   // mutate the searchItems state in place. `sortBy` is a column id and
@@ -497,7 +581,7 @@ let Playlist = (props) => {
 
   // A crate's extra first column (set crates: Time) shows only on wider screens;
   // phones keep the usual columns and the row adornment shows it inline.
-  const leadCell = !!props.leadColumn && !isMobile;
+  const leadCell = !!props.leadColumn && !tableMobile;
 
   // What a crate's row adornment needs to know about the view (set crates show
   // times, layers and key changes differently once sorted or filtered).
@@ -526,8 +610,8 @@ let Playlist = (props) => {
 
   // Only the current page is rendered into the DOM.
   const pagedItems = React.useMemo(
-    () => sortedItems.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage),
-    [sortedItems, page, rowsPerPage]
+    () => (paginate ? sortedItems.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage) : sortedItems),
+    [sortedItems, page, rowsPerPage, paginate]
   );
 
   // Reset to the first page only on USER-driven changes (search, key/BPM/Year/
@@ -757,6 +841,7 @@ let Playlist = (props) => {
       {/* Combined-view only: SoundCloud analysis progress (undefined for
           a Spotify-only playlist, so nothing renders). */}
       {props.combinedStatus}
+      {props.titleExtra}
       <IconButton
         edge="end"
         color="inherit"
@@ -785,10 +870,14 @@ let Playlist = (props) => {
         {/* kt-crate-filters: the bar's label and underline colors
             (styles/playlist.scss). */}
         <AppBar
+          ref={props.aside ? filtersRef : undefined}
           className={`${classes.appBar} kt-crate-filters`}
           style={props.headerContent ? { top: titleBarHeight } : undefined}
         >
           {!props.headerContent && titleToolbar}
+          {/* Set crates on narrow screens: the set's video, pinned with the
+              filters. */}
+          {props.stage}
           
           {/* Filters always show on desktop (force-open); the collapse toggle
               only applies on mobile. Without `!isMobile`, resizing mobile→desktop
@@ -1047,6 +1136,12 @@ let Playlist = (props) => {
           {props.toolbarExtra}
         </AppBar>
 
+        <AsideLayout
+          aside={props.aside}
+          top={(props.headerContent ? titleBarHeight : 0) + filtersHeight}
+          bottomInset={props.bottomInset}
+          listRef={listRef}
+        >
         <div style={{
           // Clear the fixed bottom player (its MEASURED height) so the
           // full-width "Back To Top" bar at the end of the list is never hidden
@@ -1092,7 +1187,7 @@ let Playlist = (props) => {
               />
             </Box>
           )}
-          {sortedItems.length > 50 && (
+          {paginate && sortedItems.length > 50 && (
             <TablePagination
               component="div"
               count={sortedItems.length}
@@ -1113,8 +1208,8 @@ let Playlist = (props) => {
                 {leadCell && (
                   <StyledTableCell style={headCellStyle}>{props.leadColumn}</StyledTableCell>
                 )}
-                {!isMobile && <StyledTableCell style={headCellStyle}></StyledTableCell>}
-                {!isMobile && <StyledTableCell style={headCellStyle}>Cover Art</StyledTableCell>}
+                {!tableMobile && <StyledTableCell style={headCellStyle}></StyledTableCell>}
+                {!tableMobile && <StyledTableCell style={headCellStyle}>Cover Art</StyledTableCell>}
                 <StyledTableCell style={headCellStyle} sortDirection={sortBy === "track" ? sortDir : false}>
                   <HeadSortLabel
                     active={sortBy === "track"}
@@ -1124,7 +1219,7 @@ let Playlist = (props) => {
                     Track
                   </HeadSortLabel>
                 </StyledTableCell>
-                {!isMobile && (
+                {!tableMobile && (
                   <StyledTableCell style={headCellStyle} sortDirection={sortBy === "artist" ? sortDir : false}>
                     <HeadSortLabel
                       active={sortBy === "artist"}
@@ -1141,10 +1236,10 @@ let Playlist = (props) => {
                     direction={sortBy === "key" ? sortDir : "asc"}
                     onClick={() => handleSort("key")}
                   >
-                    {isMobile ? "Key" : `Key (${wheel})`}
+                    {tableMobile ? "Key" : `Key (${wheel})`}
                   </HeadSortLabel>
                 </StyledTableCell>
-                {!isMobile && <StyledTableCell style={headCellStyle}>Quality</StyledTableCell>}
+                {!tableMobile && <StyledTableCell style={headCellStyle}>Quality</StyledTableCell>}
                 <StyledTableCell style={headCellStyle} sortDirection={sortBy === "bpm" ? sortDir : false}>
                   <HeadSortLabel
                     active={sortBy === "bpm"}
@@ -1154,7 +1249,7 @@ let Playlist = (props) => {
                     BPM
                   </HeadSortLabel>
                 </StyledTableCell>
-                {!isTablet && (
+                {!tableTablet && (
                   <StyledTableCell style={headCellStyle} sortDirection={sortBy === "released" ? sortDir : false}>
                     <HeadSortLabel
                       active={sortBy === "released"}
@@ -1165,7 +1260,7 @@ let Playlist = (props) => {
                     </HeadSortLabel>
                   </StyledTableCell>
                 )}
-                {!isTablet && !hideEnergy && (
+                {!tableTablet && !hideEnergy && (
                   <StyledTableCell style={headCellStyle} sortDirection={sortBy === "energy" ? sortDir : false}>
                     <HeadSortLabel
                       active={sortBy === "energy"}
@@ -1188,8 +1283,8 @@ let Playlist = (props) => {
                     adornCtx={adornCtx}
                     handleRowClick={handleRowClick}
                     getKey={getKey}
-                    isMobile={isMobile}
-                    isTablet={isTablet}
+                    isMobile={tableMobile}
+                    isTablet={tableTablet}
                     hideEnergy={hideEnergy}
                     wheel={wheel}
                     harmonicAnchorId={harmonicAnchorId}
@@ -1218,7 +1313,7 @@ let Playlist = (props) => {
 
           {/* Bottom pagination — prev/next only (no rows-per-page). Paginates
               in place; deliberately does NOT scroll (use Back to Top for that). */}
-          {sortedItems.length > rowsPerPage && (
+          {paginate && sortedItems.length > rowsPerPage && (
             <Box
               style={{
                 display: "flex",
@@ -1279,6 +1374,7 @@ let Playlist = (props) => {
             Back To Top
           </Fab>
         </div>
+        </AsideLayout>
 
         <KeyFilterPicker
           open={pickerOpen}
