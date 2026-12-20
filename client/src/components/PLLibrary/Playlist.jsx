@@ -779,7 +779,12 @@ let Playlist = (props) => {
   const hasSP = (props.playlist || []).some(
     (i) => i.__source !== "soundcloud" && i.__source !== "none"
   );
-  const headerBg = !hasSC
+  // Set crates' Deck skin: a dark, compact crate, whatever the app theme
+  // (styles/deck.scss), with a flat header.
+  const deck = props.skin === "deck";
+  const headerBg = deck
+    ? "#191a1d"
+    : !hasSC
     ? null
     : hasSP
     ? "linear-gradient(115deg, #1ED760 0%, #1ED760 calc(50% - 1px), #fff calc(50% - 1px), #fff calc(50% + 1px), #ff5500 calc(50% + 1px), #ff5500 100%)"
@@ -859,6 +864,7 @@ let Playlist = (props) => {
         fullScreen={fullScreen}
         open={props.open}
         onClose={props.handlePlaylistClose}
+        className={deck ? "kt-deck" : undefined}
       >
         {/* A crate with an artist header (DiscoSearch) splits the bar: the
             title stays pinned, the header scrolls away, and the filters pin
@@ -1166,6 +1172,7 @@ let Playlist = (props) => {
           </Box>
           {harmonicAnchorCamelot && (
             <Box
+              className="kt-anchor-bar"
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -1210,7 +1217,7 @@ let Playlist = (props) => {
                 )}
                 {!tableMobile && <StyledTableCell style={headCellStyle}></StyledTableCell>}
                 {!tableMobile && <StyledTableCell style={headCellStyle}>Cover Art</StyledTableCell>}
-                <StyledTableCell style={headCellStyle} sortDirection={sortBy === "track" ? sortDir : false}>
+                <StyledTableCell className="kt-col-track" style={headCellStyle} sortDirection={sortBy === "track" ? sortDir : false}>
                   <HeadSortLabel
                     active={sortBy === "track"}
                     direction={sortBy === "track" ? sortDir : "asc"}
@@ -1220,7 +1227,7 @@ let Playlist = (props) => {
                   </HeadSortLabel>
                 </StyledTableCell>
                 {!tableMobile && (
-                  <StyledTableCell style={headCellStyle} sortDirection={sortBy === "artist" ? sortDir : false}>
+                  <StyledTableCell className="kt-col-artist" style={headCellStyle} sortDirection={sortBy === "artist" ? sortDir : false}>
                     <HeadSortLabel
                       active={sortBy === "artist"}
                       direction={sortBy === "artist" ? sortDir : "asc"}

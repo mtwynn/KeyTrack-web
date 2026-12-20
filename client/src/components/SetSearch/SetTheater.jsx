@@ -3,6 +3,7 @@ import { makeStyles } from "@material-ui/core";
 
 import { camelotColor } from "../../utils/harmonic";
 import { keyChange } from "../../utils/setsearch/items";
+import { DECK } from "./deck";
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const GREEN = "#1ed760";
@@ -66,17 +67,31 @@ const useStyles = makeStyles((theme) => {
     stripBtn: { ...btn, height: 30, padding: "0 12px", background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,0.3)" },
     stripRel: { color: "#3be07a" },
     stripJump: { color: "#fbbf24" },
+    // Deck skin: the same parts, squarer and on Deck's colors.
+    deckAside: { borderLeftColor: DECK.line, fontFamily: DECK.font },
+    deckPlayer: { borderRadius: 4 },
+    deckBtn: { height: 30, padding: "0 12px", borderRadius: 4, fontSize: 12.5, color: DECK.ink, borderColor: DECK.line, "&:hover": { borderColor: DECK.muted } },
+    deckUpHead: { color: DECK.muted },
+    deckCard: { padding: "9px 12px", borderRadius: 5, background: DECK.panel, borderColor: DECK.line, color: DECK.ink },
+    deckTime: { color: DECK.green },
+    deckMeta: { color: DECK.muted },
+    deckKey: { minWidth: 34, height: 18, padding: "0 6px", borderRadius: 3, fontSize: 11 },
+    deckNoKey: { color: DECK.muted, borderColor: DECK.line },
+    deckOk: { color: DECK.ok },
+    deckJump: { color: DECK.jump },
+    deckStrip: { background: DECK.panel },
+    deckStripBtn: { borderRadius: 4 },
     // Last, so a pressed Follow wins over both button styles.
     on: { background: GREEN, borderColor: GREEN, color: "#08210f", "&:hover": { borderColor: GREEN } },
   };
 });
 
-export function KeyChip({ code, className }) {
+export function KeyChip({ code, className, deck }) {
   const classes = useStyles();
   const c = camelotColor(code);
-  if (!c) return <span className={cx(classes.key, classes.noKey, className)}>—</span>;
+  if (!c) return <span className={cx(classes.key, classes.noKey, deck && classes.deckKey, deck && classes.deckNoKey, className)}>—</span>;
   return (
-    <span className={cx(classes.key, className)} style={{ background: c.bg, color: c.text }}>
+    <span className={cx(classes.key, deck && classes.deckKey, className)} style={{ background: c.bg, color: c.text }}>
       {code}
     </span>
   );
@@ -89,28 +104,34 @@ function Change({ from, to, classes, okClass, jumpClass }) {
 }
 
 // One moment coming up: its time, key, lead track and the key move into it.
-function UpNextCard({ i, moments, leads, camelots, onSeek, classes }) {
+function UpNextCard({ i, moments, leads, camelots, onSeek, classes, deck }) {
   const lead = leads[i] || {};
   return (
-    <button className={classes.card} onClick={() => onSeek(i)}>
-      <span className={classes.time}>{moments[i].ts}</span>
-      <KeyChip code={camelots[i]} />
+    <button className={cx(classes.card, deck && classes.deckCard)} onClick={() => onSeek(i)}>
+      <span className={cx(classes.time, deck && classes.deckTime)}>{moments[i].ts}</span>
+      <KeyChip code={camelots[i]} deck={deck} />
       <span style={{ minWidth: 0 }}>
         <span className={classes.title} style={{ display: "block" }}>
           {lead.title}
         </span>
-        <span className={classes.meta} style={{ display: "block" }}>
+        <span className={cx(classes.meta, deck && classes.deckMeta)} style={{ display: "block" }}>
           {lead.artists}
           {lead.layers ? ` · +${lead.layers} w/` : ""}
         </span>
       </span>
-      <Change from={camelots[i - 1]} to={camelots[i]} classes={classes} okClass={classes.relOk} jumpClass={classes.relJump} />
+      <Change
+        from={camelots[i - 1]}
+        to={camelots[i]}
+        classes={classes}
+        okClass={deck ? classes.deckOk : classes.relOk}
+        jumpClass={deck ? classes.deckJump : classes.relJump}
+      />
     </button>
   );
 }
 
 /** Wide screens: the video beside the list, with Follow and what's up next. */
-export function TheaterAside({ player, hidden, follow, resume, onFollow, onHide, onShow, onResume, next, moments, leads, camelots, onSeek }) {
+export function TheaterAside({ player, hidden, follow, resume, onFollow, onHide, onShow, onResume, next, moments, leads, camelots, onSeek, deck }) {
   const classes = useStyles();
   // Nothing may sit on the video: the SoundCloud analysis card moves left of
   // this column while it shows (styles/playlist.scss).
@@ -118,29 +139,30 @@ export function TheaterAside({ player, hidden, follow, resume, onFollow, onHide,
     document.body.classList.add("kt-theater-aside");
     return () => document.body.classList.remove("kt-theater-aside");
   }, []);
+  const btnClass = cx(classes.btn, deck && classes.deckBtn);
   return (
-    <div className={classes.aside}>
+    <div className={cx(classes.aside, deck && classes.deckAside)}>
       {!hidden && player}
       <div className={classes.controls}>
         {!hidden && onFollow && (
-          <button className={cx(classes.btn, follow && classes.on)} aria-pressed={follow} onClick={onFollow}>
+          <button className={cx(btnClass, follow && classes.on)} aria-pressed={follow} onClick={onFollow}>
             Follow
           </button>
         )}
-        <button className={classes.btn} onClick={hidden ? onShow : onHide}>
+        <button className={btnClass} onClick={hidden ? onShow : onHide}>
           {hidden ? "Show video" : "Hide video"}
         </button>
         {!hidden && resume && (
-          <button className={classes.btn} onClick={onResume}>
+          <button className={btnClass} onClick={onResume}>
             Resume video
           </button>
         )}
       </div>
       {next.length > 0 && (
         <>
-          <div className={classes.upHead}>Up next</div>
+          <div className={cx(classes.upHead, deck && classes.deckUpHead)}>Up next</div>
           {next.map((i) => (
-            <UpNextCard key={i} i={i} moments={moments} leads={leads} camelots={camelots} onSeek={onSeek} classes={classes} />
+            <UpNextCard key={i} i={i} moments={moments} leads={leads} camelots={camelots} onSeek={onSeek} classes={classes} deck={deck} />
           ))}
         </>
       )}
@@ -149,21 +171,22 @@ export function TheaterAside({ player, hidden, follow, resume, onFollow, onHide,
 }
 
 /** Phones and narrow windows: the video on top, then the next moment. */
-export function TheaterStage({ player, hidden, follow, resume, onFollow, onResume, next, moments, leads, camelots, onSeek }) {
+export function TheaterStage({ player, hidden, follow, resume, onFollow, onResume, next, moments, leads, camelots, onSeek, deck }) {
   const classes = useStyles();
   const i = next[0];
   const lead = i != null ? leads[i] || {} : null;
+  const btnClass = cx(classes.stripBtn, deck && classes.deckStripBtn);
   return (
     <div className={classes.stage}>
       {!hidden && player}
-      <div className={classes.strip}>
+      <div className={cx(classes.strip, deck && classes.deckStrip)}>
         {lead ? (
           <>
             <span className={classes.stripLabel}>NEXT</span>
             <button className={classes.stripBtn} style={{ padding: "0 8px", border: 0 }} onClick={() => onSeek(i)} aria-label={`Play from ${moments[i].ts}`}>
               <span className={classes.stripTime}>{moments[i].ts}</span>
             </button>
-            <KeyChip code={camelots[i]} />
+            <KeyChip code={camelots[i]} deck={deck} />
             <span className={classes.stripTitle}>{lead.title}</span>
             <Change from={camelots[i - 1]} to={camelots[i]} classes={classes} okClass={classes.stripRel} jumpClass={classes.stripJump} />
           </>
@@ -171,12 +194,12 @@ export function TheaterStage({ player, hidden, follow, resume, onFollow, onResum
           <span className={classes.stripTitle} />
         )}
         {!hidden && resume && (
-          <button className={classes.stripBtn} onClick={onResume}>
+          <button className={btnClass} onClick={onResume}>
             Resume
           </button>
         )}
         {!hidden && onFollow && (
-          <button className={cx(classes.stripBtn, follow && classes.on)} aria-pressed={follow} onClick={onFollow}>
+          <button className={cx(btnClass, follow && classes.on)} aria-pressed={follow} onClick={onFollow}>
             Follow
           </button>
         )}

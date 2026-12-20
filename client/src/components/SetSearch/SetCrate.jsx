@@ -13,6 +13,7 @@ import { momentAt, upNext, watchUrl } from "../../utils/setsearch/theater";
 import KeyWheel from "./KeyWheel";
 import Theater from "./Theater";
 import { TheaterAside, TheaterStage, useTheaterStyles } from "./SetTheater";
+import { DECK, savedSkin, saveSkin } from "./deck";
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const pill = {
@@ -33,6 +34,9 @@ const pill = {
 };
 const NO_FILTERS = { unique: false, check: false, notFound: false };
 const TAG_CLASS = { "Live edit": "tagEdit", "ID remix": "tagId", ID: "tagId", Unreleased: "tagWarn", "Not found": "tagWarn", Check: "tagCheck", Matching: "tagMuted" };
+const DECK_TAG = { tagEdit: "deckTagEdit", tagId: "deckTagId", tagWarn: "deckTagWarn", tagCheck: "deckTagCheck", tagMuted: "deckTagMuted" };
+// Deck names key changes short, so a time and its change share a line.
+const DECK_REL = { "Same key": "Same", Relative: "Rel", "Key jump": "Jump" };
 
 const useStyles = makeStyles((theme) => {
   const dark = theme.palette.type === "dark";
@@ -90,6 +94,34 @@ const useStyles = makeStyles((theme) => {
     notes: { display: "flex", flexWrap: "wrap", gap: "2px 12px", marginTop: 6, fontSize: 11.5, fontWeight: 800, letterSpacing: "0.05em", color: dark ? "#fbbf24" : "#b45309" },
     loading: { display: "grid", placeItems: "center", minHeight: 240, position: "relative" },
     close: { position: "absolute", top: 8, right: 8 },
+    // The Studio | Deck switch.
+    skin: { display: "inline-flex", flex: "none", marginLeft: "auto", border: "1px solid rgba(255,255,255,0.3)", borderRadius: 999, overflow: "hidden" },
+    skinBtn: { appearance: "none", font: "inherit", cursor: "pointer", height: 28, padding: "0 12px", border: 0, background: "transparent", color: "rgba(255,255,255,0.72)", fontSize: 13, fontWeight: 700 },
+    skinOn: { background: "#1ed760", color: "#08210f" },
+    // Deck skin: Set Search's own parts of the crate (styles/deck.scss restyles
+    // the rest of it).
+    deckHead: { background: DECK.panel, fontFamily: DECK.font },
+    deckMap: { gap: 1, borderRadius: 2 },
+    deckTog: { height: 26, padding: "0 10px", borderRadius: 4, borderColor: "#3a3e45", fontSize: 10.5, letterSpacing: "0.06em", textTransform: "uppercase" },
+    deckTogOn: { background: DECK.now, borderColor: "#1e5c37", color: "#3be07a", "&:hover": { background: DECK.now } },
+    deckSkin: { borderRadius: 4, borderColor: "#3a3e45" },
+    deckSkinBtn: { height: 24, padding: "0 10px", fontSize: 10.5, letterSpacing: "0.06em", textTransform: "uppercase" },
+    deckTime: { height: 20, padding: "0 6px", borderRadius: 3, border: `1px solid ${DECK.timeLine}`, color: DECK.green, fontSize: 12 },
+    deckTimeNow: { background: DECK.green, borderColor: DECK.green, color: DECK.greenInk, "&:hover": { background: DECK.green } },
+    deckLine: { display: "flex", alignItems: "center", gap: 6 },
+    deckInline: { display: "inline-flex", alignItems: "center", gap: 6, marginRight: 8, verticalAlign: 1 },
+    deckRel: { padding: "0 6px", fontSize: 9.5, letterSpacing: "0.04em", textTransform: "uppercase" },
+    deckOk: { color: DECK.ok },
+    deckJump: { color: DECK.jump },
+    deckMuted: { color: DECK.muted },
+    deckTag: { padding: "0 6px", borderRadius: 2, fontSize: 9.5, letterSpacing: "0.05em", textTransform: "uppercase" },
+    deckTagEdit: { color: "#a78bfa", borderColor: "rgba(167,139,250,0.45)" },
+    deckTagId: { color: "#f87171", borderColor: "rgba(248,113,113,0.45)" },
+    deckTagWarn: { color: DECK.note, borderColor: "rgba(245,185,66,0.45)" },
+    deckTagCheck: { color: "#60a5fa", borderColor: "rgba(96,165,250,0.45)" },
+    deckTagMuted: { color: DECK.muted, borderColor: DECK.line },
+    deckNotes: { fontSize: 10.5, color: DECK.note },
+    deckHide: { height: 30, borderRadius: 4 },
   };
 });
 
@@ -147,7 +179,7 @@ function scrollToRow(row, bottomInset) {
   pane.scrollBy({ top: r.top - to, behavior: "smooth" });
 }
 
-function SetMap({ moments, camelots, classes, now, onSeek }) {
+function SetMap({ moments, camelots, classes, now, onSeek, deck }) {
   const last = moments.length ? moments[moments.length - 1].t : null;
   const timed = moments.every((m) => m.t != null);
   // With a video, a click on the map plays it from that moment.
@@ -156,7 +188,7 @@ function SetMap({ moments, camelots, classes, now, onSeek }) {
     if (Number.isInteger(i)) onSeek(i);
   };
   return (
-    <div className={cx(classes.map, onSeek && classes.mapSeek)} aria-hidden="true" onClick={onSeek ? seek : undefined}>
+    <div className={cx(classes.map, onSeek && classes.mapSeek, deck && classes.deckMap)} aria-hidden="true" onClick={onSeek ? seek : undefined}>
       {moments.map((m, i) => {
         const next = i + 1 < moments.length ? moments[i + 1].t : (last || 0) + 120;
         const c = camelotColor(camelots[i]);
@@ -215,11 +247,21 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
   // top must stay 200px tall (YouTube's minimum), which on a landscape screen
   // would leave no room for the list.
   const theme = useTheme();
-  const nowTint = theme.palette.type === "dark" ? "rgba(30,215,96,0.16)" : "rgba(30,215,96,0.12)";
+  // Studio or Deck: how set crates look on this device.
+  const [skin, setSkinState] = React.useState(savedSkin);
+  const deck = skin === "deck";
+  const setSkin = React.useCallback((next) => {
+    setSkinState(next);
+    saveSkin(next);
+  }, []);
+  const nowTint = deck ? DECK.now : theme.palette.type === "dark" ? "rgba(30,215,96,0.16)" : "rgba(30,215,96,0.12)";
   const videoId = (summary.source && summary.source.videoId) || null;
   const theaterOn = !!videoId;
   const timed = !!(moments && moments.some((m) => m.t != null));
   const wide = useMediaQuery("(min-width:1100px), (min-width:660px) and (orientation:landscape)", { noSsr: true });
+  // The Studio | Deck switch fits beside the set's filter chips from 600px up;
+  // on phones it goes in the set's status line, which scrolls away.
+  const switchInBar = useMediaQuery(theme.breakpoints.up("sm"), { noSsr: true });
   const tc = useTheaterStyles();
   const theaterRef = React.useRef(null);
   const [now, setNow] = React.useState(-1);
@@ -360,7 +402,7 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
       const isNow = theaterOn && now >= 0 && s.moment === now;
       const time = !s.ts ? null : theaterOn && s.t != null ? (
         <button
-          className={cx(classes.timeBtn, isNow && classes.timeNow)}
+          className={cx(classes.timeBtn, isNow && classes.timeNow, deck && classes.deckTime, deck && isNow && classes.deckTimeNow)}
           aria-label={`Play the video from ${s.ts}`}
           onClick={(e) => {
             e.stopPropagation();
@@ -375,24 +417,29 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
       let change = null;
       if (whole && s.lead && s.prevLeadId && ctx.getKey) {
         const rel = keyChange(camelotOf(ctx.getKey(s.prevLeadId)), camelotOf(ctx.getKey(item.track.id)));
-        if (rel) change = <span className={cx(classes.rel, rel.ok ? classes.relOk : classes.relJump)}>{rel.label}</span>;
+        if (rel) {
+          const tone = deck ? (rel.ok ? classes.deckOk : classes.deckJump) : rel.ok ? classes.relOk : classes.relJump;
+          change = <span className={cx(classes.rel, deck && classes.deckRel, tone)}>{deck ? DECK_REL[rel.label] || rel.label : rel.label}</span>;
+        }
       }
       const below = (
         <>
-          {!grouped && !s.lead && <div className={classes.ctx}>w/ {s.leadTitle}</div>}
+          {!grouped && !s.lead && <div className={cx(classes.ctx, deck && classes.deckMuted)}>w/ {s.leadTitle}</div>}
           {/* What the DJ played, when it isn't the release that plays here. */}
-          {(s.status === "check" || s.tags.includes("Live edit")) && s.listed !== item.track.name && <div className={classes.listed}>{s.listed}</div>}
+          {(s.status === "check" || s.tags.includes("Live edit")) && s.listed !== item.track.name && (
+            <div className={cx(classes.listed, deck && classes.deckMuted)}>{s.listed}</div>
+          )}
           {s.tags.length > 0 && (
             <div className={classes.tags}>
               {s.tags.map((t) => (
-                <span key={t} className={cx(classes.tag, classes[TAG_CLASS[t]])}>
+                <span key={t} className={cx(classes.tag, classes[TAG_CLASS[t]], deck && classes.deckTag, deck && classes[DECK_TAG[TAG_CLASS[t]]])}>
                   {t}
                 </span>
               ))}
             </div>
           )}
           {whole && s.notes.length > 0 && (
-            <div className={classes.notes}>
+            <div className={cx(classes.notes, deck && classes.deckNotes)}>
               {s.notes.map((n) => (
                 <span key={n}>★ {n}</span>
               ))}
@@ -400,31 +447,45 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
           )}
         </>
       );
-      const band = whole && s.moment % 2 === 1 ? { background: "rgba(127,127,127,0.06)" } : undefined;
+      const band = whole && s.moment % 2 === 1 ? { background: deck ? DECK.band : "rgba(127,127,127,0.06)" } : undefined;
       // The moment playing: its key on the wheel, with the move to the next.
       const wheel =
         isNow && s.lead && grouped && ctx.getKey ? (
-          <KeyWheel code={camelotOf(ctx.getKey(item.track.id))} next={s.nextLeadId ? camelotOf(ctx.getKey(s.nextLeadId)) : null} size={inline ? 60 : 84} />
+          <KeyWheel
+            code={camelotOf(ctx.getKey(item.track.id))}
+            next={s.nextLeadId ? camelotOf(ctx.getKey(s.nextLeadId)) : null}
+            size={inline ? (deck ? 52 : 60) : deck ? 68 : 84}
+            ink={deck ? DECK.ink : undefined}
+            panel={deck ? DECK.bg : undefined}
+          />
         ) : null;
-      const marks = grouped ? (s.lead && (time || change) ? <>{change}{time}</> : null) : time;
+      // Deck keeps a moment's time and key change on one line.
+      const marks = grouped ? (s.lead && (time || change) ? deck ? <>{time}{change}</> : <>{change}{time}</> : null) : time;
       const nowStyle = isNow ? { background: nowTint } : null;
       return {
-        lead: inline || !marks ? null : <div className={classes.leadCol}>{marks}{wheel}</div>,
+        lead:
+          inline || !marks ? null : (
+            <div className={classes.leadCol}>
+              {deck ? <span className={classes.deckLine}>{marks}</span> : marks}
+              {wheel}
+            </div>
+          ),
         // Phones: the wheel goes at the end of the cover art's line.
         corner: inline ? wheel : null,
         before: (
           <>
-            {inline && marks && <span className={classes.leadLine}>{marks}</span>}
-            {grouped && !s.lead && <span className={classes.with}>w/</span>}
+            {/* Deck keeps the time on the title's line. */}
+            {inline && marks && <span className={deck ? classes.deckInline : classes.leadLine}>{marks}</span>}
+            {grouped && !s.lead && <span className={cx(classes.with, deck && classes.deckMuted)}>w/</span>}
           </>
         ),
         below,
         rowStyle: item.__context ? { ...nowStyle, opacity: 0.45 } : nowStyle || band,
         leadStyle: { whiteSpace: "nowrap", verticalAlign: "top", ...(isNow && s.lead ? { boxShadow: "inset 4px 0 0 #1ed760" } : null) },
-        titleStyle: isNow && s.lead && grouped ? { fontSize: "1.15rem" } : undefined,
+        titleStyle: isNow && s.lead && grouped ? { fontSize: deck ? 15 : "1.15rem" } : undefined,
       };
     },
-    [classes, theaterOn, now, seekMoment, nowTint]
+    [classes, theaterOn, now, seekMoment, nowTint, deck]
   );
 
   if (!inputs) {
@@ -442,8 +503,23 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
 
   const source = summary.source || {};
   const paused = !live && (summary.status === "paused" || summary.status === "matching");
+  const skinButton = (value, label) => (
+    <button
+      className={cx(classes.skinBtn, skin === value && classes.skinOn, deck && classes.deckSkinBtn)}
+      aria-pressed={skin === value}
+      onClick={() => setSkin(value)}
+    >
+      {label}
+    </button>
+  );
+  const skinSwitch = (
+    <div className={cx(classes.skin, deck && classes.deckSkin)} role="group" aria-label="Look">
+      {skinButton("studio", "Studio")}
+      {skinButton("deck", "Deck")}
+    </div>
+  );
   const header = (
-    <div className={classes.head}>
+    <div className={cx(classes.head, deck && classes.deckHead)}>
       <div className={classes.status}>
         {source.url && (
           <a className={classes.link} href={source.url} target="_blank" rel="noopener noreferrer">
@@ -465,14 +541,19 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
             </button>
           </>
         )}
+        {!switchInBar && skinSwitch}
       </div>
-      <SetMap moments={moments} camelots={camelots} classes={classes} now={theaterOn ? now : -1} onSeek={theaterOn && timed ? seekMoment : undefined} />
+      <SetMap moments={moments} camelots={camelots} classes={classes} now={theaterOn ? now : -1} onSeek={theaterOn && timed ? seekMoment : undefined} deck={deck} />
     </div>
   );
 
   const toggle = (k) => setFilters((f) => ({ ...f, [k]: !f[k] }));
   const chip = (k, label, n) => (
-    <button className={cx(classes.tog, filters[k] && classes.togOn)} aria-pressed={filters[k]} onClick={() => toggle(k)}>
+    <button
+      className={cx(classes.tog, filters[k] && classes.togOn, deck && classes.deckTog, deck && filters[k] && classes.deckTogOn)}
+      aria-pressed={filters[k]}
+      onClick={() => toggle(k)}
+    >
       {label}
       {n != null && <i>{n}</i>}
     </button>
@@ -482,6 +563,7 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
       {chip("unique", "Unique")}
       {chip("check", "Check", counts.check)}
       {chip("notFound", "Not found", counts.notFound)}
+      {switchInBar && skinSwitch}
     </div>
   );
 
@@ -493,7 +575,7 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
       onTime={onTime}
       onPlayingChange={onPlayingChange}
       onFailed={onVideoFailed}
-      className={wide ? tc.player : tc.stagePlayer}
+      className={cx(wide ? tc.player : tc.stagePlayer, deck && wide && tc.deckPlayer)}
     />
   ) : null;
   const theater = {
@@ -510,6 +592,7 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
     leads,
     camelots,
     onSeek: seekMoment,
+    deck,
   };
 
   return (
@@ -539,11 +622,12 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
       setCount={setCount}
       bottomInset={bottomInset}
       paginate={false}
+      skin={skin}
       aside={theaterOn && wide ? <TheaterAside {...theater} /> : null}
       stage={theaterOn && !wide ? <TheaterStage {...theater} /> : null}
       titleExtra={
         theaterOn && !wide ? (
-          <button className={classes.hideBtn} onClick={hidden ? showVideo : hideVideo}>
+          <button className={cx(classes.hideBtn, deck && classes.deckHide)} onClick={hidden ? showVideo : hideVideo}>
             {hidden ? "Show video" : "Hide video"}
           </button>
         ) : null

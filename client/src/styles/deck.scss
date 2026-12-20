@@ -1,0 +1,137 @@
+// Set crates' Deck skin (Set Search's Studio | Deck switch): the crate in a
+// dark, compact DJ-software look, whatever the app theme. Playlist.jsx puts
+// .kt-deck on the crate's dialog; components/SetSearch/deck.js has the same
+// palette for Set Search's own parts. Row and TrackEditor set some styles
+// inline, which only !important can change.
+$bg: #121315;
+$panel: #17181b;
+$raised: #1f2125;
+$line: #2b2e33;
+$ink: #d7d9dc;
+$muted: #878d96;
+$now: #123a22;
+$font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+$mono: "SF Mono", ui-monospace, Menlo, monospace;
+
+.kt-deck {
+  .MuiDialog-paper {
+    background-color: $bg;
+    color: $ink;
+  }
+
+  .MuiAppBar-root {
+    background-color: $panel;
+  }
+
+  // The list: one tight line per track.
+  .MuiTableCell-root {
+    color: inherit;
+    font-family: $font;
+    font-size: 12.5px;
+    line-height: 1.35;
+    padding: 5px 8px;
+    border-bottom: 1px solid $line;
+  }
+
+  .MuiTableCell-head {
+    color: $muted;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .MuiTableRow-hover:hover {
+    background-color: rgba(255, 255, 255, 0.04);
+  }
+
+  // Inline boxes sit on the text baseline, which would add a gap under them.
+  .MuiTableCell-body > div,
+  .MuiTableCell-body > .MuiIconButton-root {
+    vertical-align: top;
+  }
+
+  // Titles and artists get room to read; when the list can't give it, the
+  // crate drops columns instead (Playlist.jsx's useTableFit).
+  .kt-col-track::after,
+  .kt-col-artist::after {
+    content: "";
+    display: block;
+    height: 0;
+  }
+
+  .kt-col-track::after {
+    width: 190px;
+  }
+
+  .kt-col-artist::after {
+    width: 130px;
+  }
+
+  .MuiAvatar-root {
+    width: 26px !important;
+    height: 26px !important;
+    border-radius: 2px;
+  }
+
+  .MuiAvatar-colorDefault {
+    background-color: $raised;
+    color: #5b6069;
+  }
+
+  .kt-src {
+    width: 12px !important;
+    height: 12px !important;
+    right: -2px !important;
+    bottom: -2px !important;
+    box-shadow: 0 0 0 1.5px $bg !important;
+
+    svg {
+      width: 8px;
+      height: 8px;
+    }
+  }
+
+  td .MuiIconButton-root {
+    color: $muted;
+    padding: 3px;
+  }
+
+  .kt-key {
+    padding: 1px 6px !important;
+    border-radius: 3px !important;
+    font-size: 11px;
+    font-weight: 800 !important;
+    line-height: 16px;
+  }
+
+  .kt-bpm {
+    font-family: $mono;
+    font-size: 12px;
+  }
+
+  .kt-sub {
+    color: $muted !important;
+    font-size: 11.5px !important;
+  }
+
+  .MuiButton-text {
+    color: $ink;
+  }
+
+  .MuiChip-root {
+    background-color: $raised;
+    color: $ink;
+  }
+
+  .MuiChip-deleteIcon {
+    color: $muted;
+  }
+
+  .kt-anchor-bar {
+    background-color: $now !important;
+    border-bottom-color: #1e5c37 !important;
+  }
+}

@@ -1,5 +1,15 @@
 const changelog = [
   {
+    version: "1.31.0",
+    date: "12/20/26",
+    changes: [
+      {
+        type: "feature",
+        desc: "Set crates have a second look, Deck: a dark, compact crate like DJ software, with one tight line per track, square key chips and the time leading each moment. Switch between Studio and Deck from the set's filters (on phones, from the set's status line); your pick stays on this device. Everything works the same in both, and switching doesn't stop the video.",
+      },
+    ],
+  },
+  {
     version: "1.30.0",
     date: "12/20/26",
     changes: [

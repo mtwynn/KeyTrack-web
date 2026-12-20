@@ -186,10 +186,19 @@ class FakePlayer {
 describe("SetCrate theater for a set with a YouTube video", () => {
   const video = { kind: "paste", url: "https://www.youtube.com/watch?v=LjEvYcep_A4", videoId: "LjEvYcep_A4" };
   const matchMedia = window.matchMedia;
-  // Wide screens put the video beside the list; narrow ones on top of it.
+  // A portrait screen 1440px wide (wide) or 390px (narrow): wide ones put the
+  // video beside the list, narrow ones on top of it.
   const screenIs = (wide) => {
-    window.matchMedia = (query) => ({ matches: wide ? /min-width:\s*1100px/.test(query) : /max-width/.test(query), media: query, addListener() {}, removeListener() {} });
+    const width = wide ? 1440 : 390;
+    const holds = (part) =>
+      !/orientation:\s*landscape/.test(part) &&
+      (part.match(/(min|max)-width:\s*[\d.]+px/g) || []).every((c) => {
+        const [, kind, px] = /(min|max)-width:\s*([\d.]+)px/.exec(c);
+        return kind === "min" ? width >= +px : width <= +px;
+      });
+    window.matchMedia = (query) => ({ matches: query.split(",").some(holds), media: query, addListener() {}, removeListener() {} });
   };
+  const inSetFilters = (el) => !!el.closest('[aria-label="Set filters"]');
   const moment = (ts) => parsed.moments.findIndex((m) => m.ts === ts);
   // Role queries are too slow over every row's buttons.
   const timeButton = (ts) => document.querySelector(`button[aria-label="Play the video from ${ts}"]`);
@@ -294,6 +303,8 @@ describe("SetCrate theater for a set with a YouTube video", () => {
     expect(document.querySelector("aside")).toBeNull();
     expect(document.body.classList.contains("kt-theater-aside")).toBe(false);
     expect(screen.getByText("NEXT")).toBeTruthy();
+    // The Studio | Deck switch doesn't add a line to the pinned bar.
+    expect(inSetFilters(screen.getByText("Deck"))).toBe(false);
     fireEvent.click(screen.getByText("Hide video"));
     expect(mockPlayers[0].destroy).toHaveBeenCalled();
     fireEvent.click(timeButton("1:30"));
@@ -301,6 +312,30 @@ describe("SetCrate theater for a set with a YouTube video", () => {
     await until(() => mockPlayers[1].seekTo.mock.calls.length > 0);
     expect(mockPlayers[1].seekTo).toHaveBeenCalledWith(90, true);
     expect(screen.getByText("Hide video")).toBeTruthy();
+  });
+
+  it("switches between Studio and Deck without stopping the video, and keeps the choice on this device", async () => {
+    const view = await open(video);
+    await ready();
+    await new Promise((r) => setTimeout(r, 10));
+    fireEvent.click(timeButton("12:15"));
+    expect(document.querySelector(".kt-deck")).toBeNull();
+    expect(inSetFilters(screen.getByText("Deck"))).toBe(true);
+    fireEvent.click(screen.getByText("Deck"));
+    expect(document.querySelector(".kt-deck")).not.toBeNull();
+    expect(screen.getByText("Deck").getAttribute("aria-pressed")).toBe("true");
+    // The same player plays on.
+    expect(mockPlayers).toHaveLength(1);
+    expect(mockPlayers[0].destroy).not.toHaveBeenCalled();
+    fireEvent.click(rowWith("Summer's Gone")[0]);
+    expect(updatePlayer).toHaveBeenCalledWith(["spotify:track:sg"], true);
+    // Opened again on this device, the crate is still in Deck.
+    view.unmount();
+    await open(video);
+    expect(document.querySelector(".kt-deck")).not.toBeNull();
+    fireEvent.click(screen.getByText("Studio"));
+    expect(document.querySelector(".kt-deck")).toBeNull();
+    expect(window.localStorage.getItem("keytrack_set_skin")).toBe("studio");
   });
 
   it("offers YouTube when the video can't play here", async () => {
