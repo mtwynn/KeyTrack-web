@@ -71,7 +71,7 @@ import CurrentSong from './components/CurrentSong/CurrentSong';
 import PLLibrary from './components/PLLibrary/PLLibrary';
 import SetBuilder from './components/PLLibrary/SetBuilder';
 import KeyCalculator from './utils/KeyCalculator';
-import SpotifyPlayer from 'react-spotify-web-playback';
+import SpotifyPlayer, { ERROR_TYPE, STATUS, TYPE } from 'react-spotify-web-playback';
 import SpotifyIcon from './components/SpotifyIcon';
 import ArtworkExplorer from './components/ArtworkExplorer/ArtworkExplorer';
 import DiscoSearch from './components/DiscoSearch/DiscoSearch';
@@ -83,6 +83,7 @@ import SetSearch from './components/SetSearch/SetSearch';
 import { SetSearchProvider } from './components/SetSearch/SetSearchContext';
 import { repairArtworkCacheDamage } from './utils/artworkIndex';
 import { spotifyRetry } from './utils/spotifyLimiter';
+import { makeTokenSource } from './utils/spotifyToken';
 import { scWidgetSrc, scTrackUrl, loadScWidgetApi } from './utils/soundcloudCrates';
 import { ScAnalysisProvider } from './components/SoundCloud/ScAnalysis';
 import { LOADER_STYLES } from './components/PLLibrary/LoaderArt';
@@ -172,11 +173,14 @@ const blurActive = () => {
 
 // Memoized so the Spotify Web Playback player only re-renders (and never
 // reconnects) when its own props change — not on every unrelated App re-render
-// like opening a drawer or dialog.
-const BottomPlayer = React.memo(({ token, uris, play }) => (
+// like opening a drawer or dialog. A new `generation` starts a new player.
+const BottomPlayer = React.memo(({ token, getOAuthToken, callback, generation, uris, play }) => (
   <div id="kt-sp-player" style={PLAYER_WRAP_STYLE}>
     <SpotifyPlayer
+      key={generation}
       token={token}
+      getOAuthToken={getOAuthToken}
+      callback={callback}
       uris={uris}
       styles={PLAYER_STYLES}
       play={play}
@@ -408,6 +412,8 @@ class App extends React.Component {
         uris: [],
         isPlaying: false,
       },
+      // Bumped to start a new Spotify player after an authentication error.
+      spotifyPlayerKey: 0,
       // The SoundCloud track currently in the bottom player bar (null = the
       // Spotify player owns the bar instead). One source plays at a time.
       scNowPlaying: null,
@@ -446,6 +452,13 @@ class App extends React.Component {
     this.playSoundcloudTrack = this.playSoundcloudTrack.bind(this);
     this.refreshAccessToken = this.refreshAccessToken.bind(this);
     this.scheduleTokenRefresh = this.scheduleTokenRefresh.bind(this);
+    this.spotifyPlayerToken = this.spotifyPlayerToken.bind(this);
+    this.handleSpotifyPlayer = this.handleSpotifyPlayer.bind(this);
+    this.spotifyTokens = makeTokenSource({
+      read: () => getHashParams('spotify', isProduction),
+      refresh: () => this.requestAccessToken(),
+    });
+    this.playerRecoveries = 0;
 
     if (spotifyParams.access_token) {
       spotifyWebApi.setAccessToken(spotifyParams.access_token);
@@ -559,9 +572,16 @@ class App extends React.Component {
     );
   }
 
-  // Exchange the stored refresh token for a fresh access token, update the
-  // Spotify client, player, and persisted credentials, then reschedule.
-  async refreshAccessToken() {
+  // Exchange the stored refresh token for a fresh access token. Every refresh
+  // goes through here, so the timer, a retry and the player never refresh at
+  // once (Spotify may rotate the refresh token each time it's used).
+  refreshAccessToken() {
+    return this.spotifyTokens.refresh();
+  }
+
+  // The refresh itself: update the Spotify client, player, and persisted
+  // credentials, then reschedule.
+  async requestAccessToken() {
     const params = getHashParams('spotify', isProduction);
     if (!params.refresh_token) {
       return;
@@ -631,6 +651,43 @@ class App extends React.Component {
         this.setState({ showSessionExpiryDialog: true });
       }
     }
+  }
+
+  // The Web Playback SDK asks for a token when it connects and again when its
+  // token expires. Hand it one with time left, refreshed first if needed: the
+  // token in state can already be expired (the page just opened, the laptop
+  // slept), and Spotify answers that with "Authentication failed".
+  spotifyPlayerToken(callback) {
+    this.spotifyTokens
+      .get()
+      .catch(() => getHashParams('spotify', isProduction).access_token)
+      .then(callback);
+  }
+
+  // After an authentication error the player stays dead, even once a new token
+  // arrives, so get a fresh token and start a new player: at most twice in a
+  // row, so a token Spotify keeps rejecting can't loop.
+  handleSpotifyPlayer(state) {
+    if (state.status === STATUS.READY) this.playerRecoveries = 0;
+    if (
+      state.type !== TYPE.STATUS ||
+      state.status !== STATUS.ERROR ||
+      state.errorType !== ERROR_TYPE.AUTHENTICATION ||
+      this.playerRecoveries >= 2
+    ) {
+      return;
+    }
+    this.playerRecoveries += 1;
+    this.spotifyTokens
+      .get(true)
+      .catch(() => {})
+      .then(() =>
+        this.setState((s) => ({
+          spotifyPlayerKey: s.spotifyPlayerKey + 1,
+          // The old player stopped; don't start the new one mid-track.
+          player: { ...s.player, isPlaying: false },
+        }))
+      );
   }
 
   async getUserPlaylists() {
@@ -1788,6 +1845,9 @@ class App extends React.Component {
             <div style={{ display: this.state.scNowPlaying ? 'none' : 'block' }}>
               <BottomPlayer
                 token={this.state.access_token}
+                getOAuthToken={this.spotifyPlayerToken}
+                callback={this.handleSpotifyPlayer}
+                generation={this.state.spotifyPlayerKey}
                 uris={this.state.player.uris}
                 play={this.state.player.isPlaying}
               />

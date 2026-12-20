@@ -1,5 +1,15 @@
 const changelog = [
   {
+    version: "1.29.2",
+    date: "12/20/26",
+    changes: [
+      {
+        type: "bugfix",
+        desc: "The Spotify player no longer gets stuck on \"Authentication failed\" after KeyTrack sits open for a while or reopens with an old sign-in. It now gets a fresh token before connecting, and if Spotify still turns one down it reconnects on its own.",
+      },
+    ],
+  },
+  {
     version: "1.29.1",
     date: "12/19/26",
     changes: [
