@@ -1,6 +1,8 @@
 import React from "react";
 import { CircularProgress, Dialog, IconButton, makeStyles, useMediaQuery, useTheme } from "@material-ui/core";
+import { ThemeProvider } from "@material-ui/core/styles";
 import Close from "@material-ui/icons/Close";
+import SwapHoriz from "@material-ui/icons/SwapHoriz";
 
 import CombinedPlaylist from "../PLLibrary/CombinedPlaylist";
 import { useScAnalysis } from "../SoundCloud/ScAnalysis";
@@ -13,7 +15,8 @@ import { momentAt, upNext, watchUrl } from "../../utils/setsearch/theater";
 import KeyWheel from "./KeyWheel";
 import Theater from "./Theater";
 import { TheaterAside, TheaterStage, useTheaterStyles } from "./SetTheater";
-import { DECK, savedSkin, saveSkin } from "./deck";
+import { DECK, DECK_THEME, savedSkin, saveSkin } from "./deck";
+import FixDialog from "./FixDialog";
 
 const cx = (...names) => names.filter(Boolean).join(" ");
 const pill = {
@@ -86,6 +89,8 @@ const useStyles = makeStyles((theme) => {
     listed: { fontSize: 13, color: theme.palette.text.secondary, marginTop: 2, fontStyle: "italic" },
     tags: { display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 },
     tag: { fontSize: 11, fontWeight: 700, borderRadius: 999, padding: "1px 8px", border: "1px solid", whiteSpace: "nowrap" },
+    // Check and Not found open Change track.
+    tagBtn: { appearance: "none", fontFamily: "inherit", lineHeight: "inherit", cursor: "pointer", background: "transparent", "&:hover": { background: "rgba(127,127,127,0.14)" } },
     tagEdit: { color: "#7c3aed", borderColor: "rgba(124,58,237,0.45)" },
     tagId: { color: "#dc2626", borderColor: "rgba(220,38,38,0.45)" },
     tagWarn: { color: dark ? "#fbbf24" : "#b45309", borderColor: "rgba(245,158,11,0.5)" },
@@ -215,6 +220,8 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
   const [filters, setFilters] = React.useState(NO_FILTERS);
   const extraFilter = React.useMemo(() => setFilterOf(filters), [filters]);
   const clearFilters = React.useCallback(() => setFilters(NO_FILTERS), []);
+  // The entry whose track is being changed (its order), or null.
+  const [fixing, setFixing] = React.useState(null);
 
   // While its import runs, the crate shows the live entries; once it ends, the
   // saved result loads.
@@ -400,6 +407,11 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
       // Without a Time column (phones), the time goes above the title.
       const inline = !ctx || !ctx.leadCell;
       const isNow = theaterOn && now >= 0 && s.moment === now;
+      // Change track: any row, once the set is done matching.
+      const openFix = (e) => {
+        e.stopPropagation();
+        setFixing(s.order);
+      };
       const time = !s.ts ? null : theaterOn && s.t != null ? (
         <button
           className={cx(classes.timeBtn, isNow && classes.timeNow, deck && classes.deckTime, deck && isNow && classes.deckTimeNow)}
@@ -431,11 +443,18 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
           )}
           {s.tags.length > 0 && (
             <div className={classes.tags}>
-              {s.tags.map((t) => (
-                <span key={t} className={cx(classes.tag, classes[TAG_CLASS[t]], deck && classes.deckTag, deck && classes[DECK_TAG[TAG_CLASS[t]]])}>
-                  {t}
-                </span>
-              ))}
+              {s.tags.map((t) => {
+                const tagClass = cx(classes.tag, classes[TAG_CLASS[t]], deck && classes.deckTag, deck && classes[DECK_TAG[TAG_CLASS[t]]]);
+                return !isLive && (t === "Check" || t === "Not found") ? (
+                  <button key={t} className={cx(tagClass, classes.tagBtn)} aria-haspopup="dialog" onClick={openFix}>
+                    {t}
+                  </button>
+                ) : (
+                  <span key={t} className={tagClass}>
+                    {t}
+                  </span>
+                );
+              })}
             </div>
           )}
           {whole && s.notes.length > 0 && (
@@ -480,12 +499,17 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
           </>
         ),
         below,
+        action: isLive ? null : (
+          <IconButton size="small" aria-label="Change track" title="Change track" aria-haspopup="dialog" onClick={openFix}>
+            <SwapHoriz fontSize="small" />
+          </IconButton>
+        ),
         rowStyle: item.__context ? { ...nowStyle, opacity: 0.45 } : nowStyle || band,
         leadStyle: { whiteSpace: "nowrap", verticalAlign: "top", ...(isNow && s.lead ? { boxShadow: "inset 4px 0 0 #1ed760" } : null) },
         titleStyle: isNow && s.lead && grouped ? { fontSize: deck ? 15 : "1.15rem" } : undefined,
       };
     },
-    [classes, theaterOn, now, seekMoment, nowTint, deck]
+    [classes, theaterOn, now, seekMoment, nowTint, deck, isLive]
   );
 
   if (!inputs) {
@@ -567,6 +591,26 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
     </div>
   );
 
+  // Change track saves the fix (on every play of the track), then shows it.
+  const fixEntry = fixing != null && !isLive ? entries.find((e) => e.order === fixing) || null : null;
+  const saveFix = async (choice) => {
+    const next = await ss.fixMatch(id, { moments, entries }, fixEntry.order, choice);
+    setData((d) => ({ ...d, entries: next }));
+  };
+  const playChoice = (c) => (c.source === "spotify" ? playSpotify([c.track.uri], true) : playSoundcloud(c.track));
+  const fixDialog = fixEntry && (
+    <FixDialog
+      key={fixEntry.order}
+      entry={fixEntry}
+      ts={(moments[fixEntry.moment] || {}).ts || null}
+      scConnected={!!ss.scConnected}
+      onResolve={ss.resolveLink}
+      onFix={saveFix}
+      onPlay={playChoice}
+      onClose={() => setFixing(null)}
+    />
+  );
+
   const player = theaterOn ? (
     <Theater
       ref={theaterRef}
@@ -596,42 +640,45 @@ export default function SetCrate({ id, summary, onClose, token, userId, updatePl
   };
 
   return (
-    <CombinedPlaylist
-      open
-      onClose={onClose}
-      title={summary.title}
-      spotifyItems={inputs.spotifyItems}
-      spotifyFeatures={inputs.spotifyFeatures}
-      scTracks={inputs.scTracks}
-      extraItems={inputs.extraItems}
-      setOrder
-      leadColumn="Time"
-      withContext={withContext}
-      extraFilter={extraFilter}
-      onClearFilters={clearFilters}
-      initialSort={{ by: "set", dir: "asc" }}
-      headerContent={header}
-      toolbarExtra={toolbarExtra}
-      rowAdornment={rowAdornment}
-      token={token}
-      userId={userId}
-      updatePlayer={playSpotify}
-      onPlaySoundcloud={playSoundcloud}
-      onAddToSet={onAddToSet}
-      onOpenSet={onOpenSet}
-      setCount={setCount}
-      bottomInset={bottomInset}
-      paginate={false}
-      skin={skin}
-      aside={theaterOn && wide ? <TheaterAside {...theater} /> : null}
-      stage={theaterOn && !wide ? <TheaterStage {...theater} /> : null}
-      titleExtra={
-        theaterOn && !wide ? (
-          <button className={cx(classes.hideBtn, deck && classes.deckHide)} onClick={hidden ? showVideo : hideVideo}>
-            {hidden ? "Show video" : "Hide video"}
-          </button>
-        ) : null
-      }
-    />
+    <>
+      <CombinedPlaylist
+        open
+        onClose={onClose}
+        title={summary.title}
+        spotifyItems={inputs.spotifyItems}
+        spotifyFeatures={inputs.spotifyFeatures}
+        scTracks={inputs.scTracks}
+        extraItems={inputs.extraItems}
+        setOrder
+        leadColumn="Time"
+        withContext={withContext}
+        extraFilter={extraFilter}
+        onClearFilters={clearFilters}
+        initialSort={{ by: "set", dir: "asc" }}
+        headerContent={header}
+        toolbarExtra={toolbarExtra}
+        rowAdornment={rowAdornment}
+        token={token}
+        userId={userId}
+        updatePlayer={playSpotify}
+        onPlaySoundcloud={playSoundcloud}
+        onAddToSet={onAddToSet}
+        onOpenSet={onOpenSet}
+        setCount={setCount}
+        bottomInset={bottomInset}
+        paginate={false}
+        skin={skin}
+        aside={theaterOn && wide ? <TheaterAside {...theater} /> : null}
+        stage={theaterOn && !wide ? <TheaterStage {...theater} /> : null}
+        titleExtra={
+          theaterOn && !wide ? (
+            <button className={cx(classes.hideBtn, deck && classes.deckHide)} onClick={hidden ? showVideo : hideVideo}>
+              {hidden ? "Show video" : "Hide video"}
+            </button>
+          ) : null
+        }
+      />
+      {deck && fixDialog ? <ThemeProvider theme={DECK_THEME}>{fixDialog}</ThemeProvider> : fixDialog}
+    </>
   );
 }

@@ -46,6 +46,13 @@ describe("set crate storage", () => {
     expect(ops).toEqual([{ op: "delete", path: "Users/u1/setCrates/s9/data/entries" }, { op: "delete", path: "Users/u1/setCrates/s9" }]);
   });
 
+  it("saves a hand fix without touching the set's status", async () => {
+    await saveSetProgress("u1", "s9", { moments, entries });
+    expect(ops[0].data).not.toHaveProperty("status");
+    expect(ops[0].data.counts).toMatchObject({ matched: 1, ids: 1 });
+    expect(ops[1].data.entries).toHaveLength(2);
+  });
+
   it("trims an oversized entries document to fit Firestore's limit", () => {
     const big = { raw: "x".repeat(950 * 1000), moments, entries: clean(entries) };
     const fitted = fitData(big);

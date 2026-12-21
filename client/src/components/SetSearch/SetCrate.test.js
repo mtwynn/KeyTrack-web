@@ -1,11 +1,12 @@
 import React from "react";
 import fs from "fs";
 import path from "path";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 
 import { parseTracklist } from "../../utils/setsearch/parse";
 import { savePosition } from "../../utils/setsearch/theater";
 import { initialEntries } from "../../utils/setsearch/importer";
+import { applyFix, fixedMatch, removedMatch } from "../../utils/setsearch/fix";
 import SetCrate from "./SetCrate";
 
 jest.mock("../SoundCloud/ScAnalysis", () => ({ useScAnalysis: () => ({ analysis: {}, enqueueAll: () => {}, setBpmOverride: () => {} }) }));
@@ -38,6 +39,8 @@ beforeEach(() => {
 });
 
 // Rows straight from the DOM: role queries are too slow over 100 table rows.
+// A set filter chip (rows' Check and Not found tags are buttons too).
+const setFilter = (name) => within(document.querySelector('[aria-label="Set filters"]')).getByRole("button", { name });
 const bodyRows = () => Array.from(document.querySelectorAll("tbody tr"));
 const rowWith = (text) => bodyRows().filter((r) => r.textContent.includes(text));
 
@@ -93,7 +96,7 @@ describe("SetCrate in the shared crate view", () => {
     await open();
     const dimmed = (r) => r.style.opacity === "0.45";
     const summer = () => rowWith("Summer's Gone").filter((r) => !r.textContent.includes("HALF BLOOD"));
-    fireEvent.click(screen.getByRole("button", { name: /^Not found/ }));
+    fireEvent.click(setFilter(/^Not found/));
     // Summer's Gone was found; at 48:09 it leads the HALF BLOOD remix, which
     // wasn't, so it stays above it, dimmed.
     await until(() => bodyRows().some(dimmed));
@@ -102,8 +105,8 @@ describe("SetCrate in the shared crate view", () => {
     // Notes describe the whole set, so they hide while it's filtered.
     expect(bodyRows().some((r) => r.textContent.includes("\u2605"))).toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: /^Not found/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Unique" }));
+    fireEvent.click(setFilter(/^Not found/));
+    fireEvent.click(setFilter("Unique"));
     // First plays only: the repeat at 48:09 comes back, dimmed, above the
     // remix's first play.
     await until(() => summer().length === 2);
@@ -113,7 +116,7 @@ describe("SetCrate in the shared crate view", () => {
     // Clear resets the set's filters too.
     fireEvent.click(document.querySelector('[aria-label="clear filters"]'));
     await until(() => summer().length === 4);
-    expect(screen.getByRole("button", { name: "Unique" }).getAttribute("aria-pressed")).toBe("false");
+    expect(setFilter("Unique").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("finds w/ tracks by search and shows their leads dimmed for context", async () => {
@@ -349,5 +352,57 @@ describe("SetCrate theater for a set with a YouTube video", () => {
     expect(document.querySelector("iframe")).toBeNull();
     fireEvent.click(timeButton("1:30"));
     expect(openWindow).toHaveBeenCalledWith("https://www.youtube.com/watch?v=LjEvYcep_A4&t=90s", "_blank", "noopener,noreferrer");
+  });
+});
+
+describe("SetCrate changing a track", () => {
+  // Summer's Gone (played 4 times) comes back as a Check.
+  const sgCheck = entries.map((e) => (e.title === "Summer's Gone" && e.type === "Original" ? { ...e, match: { ...e.match, status: "check", score: 62, alts: [] } } : e));
+  const firstSg = sgCheck.find((e) => e.match.status === "check");
+  const radio = { source: "spotify", track: { id: "sg2", uri: "spotify:track:sg2", name: "Summer's Gone - Radio Edit", artists: [{ name: "Dabin" }] } };
+  const checks = () => bodyRows().filter((r) => Array.from(r.querySelectorAll("button")).some((b) => b.textContent === "Check"));
+  const tag = (row, text) => Array.from(row.querySelectorAll("button")).find((b) => b.textContent === text);
+  const changeButtons = () => document.querySelectorAll('button[aria-label="Change track"]');
+
+  beforeEach(() => {
+    mockCtx.loadData = () => Promise.resolve({ moments: parsed.moments, entries: sgCheck });
+    mockCtx.scConnected = true;
+    mockCtx.resolveLink = jest.fn(() => Promise.resolve(radio));
+    mockCtx.fixMatch = jest.fn((id, data, order, choice) => Promise.resolve(applyFix(data.entries, order, choice ? fixedMatch(choice) : removedMatch())));
+  });
+
+  it("replaces a Check match with a pasted link, on every play of that track", async () => {
+    await open();
+    expect(checks()).toHaveLength(4);
+    fireEvent.click(tag(checks()[0], "Check"));
+    fireEvent.change(await screen.findByLabelText("Spotify or SoundCloud link"), { target: { value: "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC" } });
+    fireEvent.click(await screen.findByLabelText("Use Summer's Gone - Radio Edit"));
+    await until(() => rowWith("Summer's Gone - Radio Edit").length === 4);
+    expect(mockCtx.fixMatch).toHaveBeenCalledWith("s1", { moments: parsed.moments, entries: sgCheck }, firstSg.order, radio);
+    expect(checks()).toHaveLength(0);
+    expect(screen.queryByText("Change track")).toBeNull();
+  });
+
+  it("keeps a Check as it is, and removes a wrong match from any track's row", async () => {
+    await open();
+    fireEvent.click(tag(checks()[0], "Check"));
+    fireEvent.click(await screen.findByText("Keep"));
+    await until(() => checks().length === 0);
+    expect(mockCtx.fixMatch.mock.calls[0][3]).toMatchObject({ source: "spotify", track: { id: "sg" }, score: 62 });
+    expect(rowWith("Summer's Gone").filter((r) => r.textContent.startsWith("w/Summer's Gone"))).toHaveLength(4);
+
+    fireEvent.click(rowWith("In The End - ROY KNOX Remix")[0].querySelector('button[aria-label="Change track"]'));
+    expect(screen.queryByText("Keep")).toBeNull();
+    fireEvent.click(screen.getByText("Remove match"));
+    await until(() => rowWith("In The End (ROY KNOX Remix) (Live Edit)").some((r) => tag(r, "Not found")));
+    expect(mockCtx.fixMatch.mock.calls[1][3]).toBeNull();
+  });
+
+  it("offers no changes while the set is still matching", async () => {
+    mockCtx.running = { id: "s1", done: 3, total: 9, moments: parsed.moments, entries: sgCheck };
+    await open();
+    expect(checks()).toHaveLength(0);
+    expect(changeButtons()).toHaveLength(0);
+    expect(bodyRows().filter((r) => r.textContent.includes("Check"))).toHaveLength(4);
   });
 });

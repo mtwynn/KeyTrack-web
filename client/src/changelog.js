@@ -1,5 +1,15 @@
 const changelog = [
   {
+    version: "1.32.0",
+    date: "12/20/26",
+    changes: [
+      {
+        type: "feature",
+        desc: "Fix a set crate's matches by hand. Click a track's Check or Not found tag, or Change track (⇄) on any track, to keep the match, pick one of the runner-ups, paste the right track's Spotify or SoundCloud link, or remove a wrong match. The change goes to every play of that track in the set and saves to your account.",
+      },
+    ],
+  },
+  {
     version: "1.31.1",
     date: "12/20/26",
     changes: [

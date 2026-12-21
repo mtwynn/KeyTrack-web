@@ -25,7 +25,8 @@ export const initialEntries = (parsedEntries) =>
   parsedEntries.map((e) => ({ ...e, match: { status: e.flags.id ? "id" : "pending" } }));
 
 const FEATURE_FIELDS = ["key", "mode", "tempo", "energy", "danceability", "valence"];
-const slimFeatures = (f) => {
+// The audio features a set crate keeps for a Spotify track.
+export const slimFeatures = (f) => {
   const out = {};
   FEATURE_FIELDS.forEach((k) => {
     out[k] = f[k] != null ? f[k] : null;

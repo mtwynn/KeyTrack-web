@@ -57,7 +57,10 @@ export async function createSetCrate(uid, { title, source, raw, moments, entries
   return { id: ref.id, summary };
 }
 
-/** Save matching progress: the entries plus the summary's counts and status. */
+/**
+ * Save matching progress: the entries plus the summary's counts and status.
+ * Without a status (a fix by hand), the summary keeps the one it has.
+ */
 export async function saveSetProgress(uid, id, { moments, entries, status }) {
   const batch = writeBatch(db());
   batch.set(summaryRef(uid, id), clean({ updatedAt: Date.now(), status, counts: { ...countsOf(entries), moments: moments.length } }), { merge: true });
