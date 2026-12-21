@@ -185,7 +185,12 @@ let Row = (props) => {
       {props.leadCell && (
         <TableCell style={adorn && adorn.leadStyle}>{adorn && adorn.lead}</TableCell>
       )}
-      {!props.isMobile && <TableCell>{addButton}</TableCell>}
+      {!props.isMobile && (
+        <TableCell style={adorn && adorn.action ? { whiteSpace: "nowrap", textAlign: "right" } : undefined}>
+          {addButton}
+          {adorn && adorn.action}
+        </TableCell>
+      )}
       {!props.isMobile && (
         <TableCell>
           {withBadge(
@@ -222,6 +227,7 @@ let Row = (props) => {
               ></Avatar>
             )}
             {addButton}
+            {adorn && adorn.action}
             {adorn && adorn.corner && <span style={{ marginLeft: "auto" }}>{adorn.corner}</span>}
           </div>
         )}

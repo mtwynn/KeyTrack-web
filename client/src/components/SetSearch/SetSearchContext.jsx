@@ -1,10 +1,11 @@
 import React from "react";
 
 import { buildScFetch } from "../../utils/soundcloudCrates";
-import { fetchAudioFeatures } from "../../utils/disco/discoData";
+import { fetchAudioFeatures, scPaced } from "../../utils/disco/discoData";
 import { parseTracklist } from "../../utils/setsearch/parse";
 import { makeSpotifySearch, makeSoundcloudSearch } from "../../utils/setsearch/match";
-import { initialEntries, runImport } from "../../utils/setsearch/importer";
+import { initialEntries, runImport, countsOf, slimFeatures } from "../../utils/setsearch/importer";
+import { resolveTrackLink, applyFix, fixedMatch, removedMatch } from "../../utils/setsearch/fix";
 import { youtubeId } from "../../utils/setsearch/youtube";
 import { listSetCrates, createSetCrate, saveSetProgress, loadSetData, renameSetCrate, deleteSetCrate } from "../../utils/setsearch/store";
 
@@ -122,9 +123,45 @@ export function SetSearchProvider({ spotifyWebApi, spotifyRetry, userId, soundcl
   // The crate shows live entries while its import runs.
   const loadData = React.useCallback(async (id) => loadSetData(live.current.userId, id), []);
 
+  /** The track a pasted link (from trackLink) points at: { source, track } or null. */
+  const resolveLink = React.useCallback(async (link) => {
+    const { spotifyWebApi: api, spotifyRetry: retry, scFetch: sc } = live.current;
+    return resolveTrackLink(link, {
+      getSpotifyTrack: (tid) => retry(() => api.getTrack(tid)),
+      resolveSoundcloud: (url) => {
+        if (!sc) throw new Error("SoundCloud isn't connected");
+        return scPaced(() => sc(`/soundcloud/resolve?url=${encodeURIComponent(url)}`));
+      },
+    });
+  }, []);
+
+  /**
+   * Fix a match by hand, on that entry and every other play of its track.
+   * `choice` is { source, track, score } to confirm, or null to remove the
+   * match. Saves, then resolves to the set's new entries.
+   */
+  const fixMatch = React.useCallback(async (id, { moments, entries }, order, choice) => {
+    if (runningRef.current === id) throw new Error("This set is still matching");
+    const { spotifyWebApi: api, spotifyRetry: retry, userId: uid } = live.current;
+    let match = removedMatch();
+    if (choice) {
+      let { track } = choice;
+      // Key and tempo for a Spotify track, as an import attaches them.
+      if (choice.source === "spotify" && !track.features) {
+        const [f] = await fetchAudioFeatures(api, retry, [track.id]);
+        if (f) track = { ...track, features: slimFeatures(f) };
+      }
+      match = fixedMatch({ ...choice, track });
+    }
+    const next = applyFix(entries, order, match);
+    await saveSetProgress(uid, id, { moments, entries: next });
+    patchSet(id, { counts: { ...countsOf(next), moments: moments.length } });
+    return next;
+  }, []);
+
   const value = React.useMemo(
-    () => ({ sets, loadError, load, ensureLoaded, running, runError, scConnected, importSet, resume, stop, rename, remove, loadData }),
-    [sets, loadError, load, ensureLoaded, running, runError, scConnected, importSet, resume, stop, rename, remove, loadData]
+    () => ({ sets, loadError, load, ensureLoaded, running, runError, scConnected, importSet, resume, stop, rename, remove, loadData, resolveLink, fixMatch }),
+    [sets, loadError, load, ensureLoaded, running, runError, scConnected, importSet, resume, stop, rename, remove, loadData, resolveLink, fixMatch]
   );
   return <SetSearchContext.Provider value={value}>{children}</SetSearchContext.Provider>;
 }

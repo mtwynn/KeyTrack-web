@@ -1,6 +1,8 @@
 // Set crates' Deck skin: the crate in a dark, compact DJ-software look, whatever
 // the app theme. These colors style Set Search's own parts; styles/deck.scss
 // (same palette) restyles the shared crate table.
+import { makeAppTheme } from "../../theme";
+
 export const DECK = {
   bg: "#121315",
   panel: "#17181b",
@@ -18,6 +20,9 @@ export const DECK = {
   font: '"Helvetica Neue", Helvetica, Arial, sans-serif',
   mono: '"SF Mono", ui-monospace, Menlo, monospace',
 };
+
+// Dialogs a Deck crate opens are dark too, in the app's dark theme.
+export const DECK_THEME = makeAppTheme("dark");
 
 const SKIN_KEY = "keytrack_set_skin";
 

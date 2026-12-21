@@ -136,6 +136,8 @@ Links, favorites and tags sync to your account; the artist index and discographi
 
 Set crates work like any other crate (search, key, BPM, year and energy filters, sorting, harmonic matches and playback) and add **Set order**, **Unique** for first plays only, and **Check** and **Not found** for the matches that need a look. Times, key changes between moments and stage notes show in the list, under a key-colored map of the whole set. Set crates live in their own tab, never mix with your Library or DiscoSearch crates, and sync to your account.
 
+When a match is wrong or missing, click the track's **Check** or **Not found** tag, or **Change track** (⇄) on any track: keep the match, pick one of the runner-ups, paste the right track's Spotify or SoundCloud link, or remove the match. The change goes to every play of that track in the set.
+
 When the set has a YouTube video, it plays inside the crate: pinned beside the list on wide screens and on top on phones. Click any time to jump the video there. **Follow** keeps the moment playing in view, lit up with its key on a Camelot wheel, and **Up next** shows what's coming with its keys. Playing a track pauses the video and starting the video pauses the player, and the video picks up where you left it on each device. A video that can't play outside YouTube opens there instead, at the time you click.
 
 Set crates come in two looks: **Studio**, like the rest of KeyTrack, and **Deck**, a dark, compact crate like DJ software, with one tight line per track. Switch from the set's filters; KeyTrack remembers your pick on each device.
