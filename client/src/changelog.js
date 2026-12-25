@@ -1,5 +1,15 @@
 const changelog = [
   {
+    version: "1.33.0",
+    date: "12/24/26",
+    changes: [
+      {
+        type: "feature",
+        desc: "Import a set from a YouTube link. Set Search looks for a timestamped tracklist in the description and top comments. Review the tracks, switch sources or edit the list before importing. If it can't find a list, paste one without losing the video link.",
+      },
+    ],
+  },
+  {
     version: "1.32.0",
     date: "12/20/26",
     changes: [

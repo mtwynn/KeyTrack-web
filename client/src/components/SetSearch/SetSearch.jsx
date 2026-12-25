@@ -4,7 +4,7 @@ import MoreVert from "@material-ui/icons/MoreVert";
 import PlaylistPlay from "@material-ui/icons/PlaylistPlay";
 
 import { tokens } from "../DiscoSearch/DiscoBits";
-import { youtubeThumb } from "../../utils/setsearch/youtube";
+import { youtubeId, youtubeThumb } from "../../utils/setsearch/youtube";
 import { useSetSearch } from "./SetSearchContext";
 import PasteDialog from "./PasteDialog";
 import SetCrate from "./SetCrate";
@@ -20,9 +20,12 @@ const useStyles = makeStyles((theme) => {
   const btn = { appearance: "none", font: "inherit", cursor: "pointer", border: 0 };
   return {
     root: { textAlign: "left", minWidth: 0, padding: "4px 0 24px" },
-    head: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 18 },
-    h1: { margin: 0, flex: "1 1 auto", fontSize: 28, fontWeight: 800, color: t.ink },
-    primary: { ...btn, height: 40, padding: "0 18px", borderRadius: 10, background: t.green, color: t.onGreen, fontWeight: 800, fontSize: 14.5, "&:hover": { background: t.greenD } },
+    h1: { margin: "0 0 18px", fontSize: 28, fontWeight: 800, color: t.ink },
+    importBar: { display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: 10, marginBottom: 20 },
+    link: { flex: "1 1 320px", minWidth: 0 },
+    actions: { display: "flex", flexWrap: "wrap", gap: 10, [theme.breakpoints.down("xs")]: { width: "100%" } },
+    primary: { ...btn, flexGrow: 1, height: 40, padding: "0 18px", borderRadius: 10, background: t.green, color: t.onGreen, fontWeight: 800, fontSize: 14.5, "&:hover": { background: t.greenD }, "&:disabled": { opacity: 0.5, cursor: "default" } },
+    paste: { ...btn, flexGrow: 1, height: 40, padding: "0 16px", borderRadius: 10, border: `1px solid ${t.line}`, background: t.paper, color: t.ink, fontWeight: 700, "&:hover": { background: t.paper2 } },
     note: { color: t.muted, fontSize: 14, margin: "8px 0" },
     retry: { ...btn, marginLeft: 8, background: "transparent", color: t.greenInk, fontWeight: 800 },
     grid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 240px), 1fr))", gap: 18 },
@@ -125,7 +128,9 @@ export default function SetSearch({ token, userId, updatePlayer, onPlaySoundclou
   const classes = useStyles();
   const ss = useSetSearch();
   const { ensureLoaded } = ss;
-  const [pasteOpen, setPasteOpen] = React.useState(false);
+  const [link, setLink] = React.useState("");
+  const [importMode, setImportMode] = React.useState(null);
+  const linkBad = !!link.trim() && !youtubeId(link);
   const [openId, setOpenId] = React.useState(null);
   const [menu, setMenu] = React.useState(null);
   const [renaming, setRenaming] = React.useState(null);
@@ -140,12 +145,31 @@ export default function SetSearch({ token, userId, updatePlayer, onPlaySoundclou
 
   return (
     <div className={classes.root}>
-      <div className={classes.head}>
-        <h1 className={classes.h1}>Set Search</h1>
-        <button className={classes.primary} onClick={() => setPasteOpen(true)}>
-          Paste tracklist
-        </button>
-      </div>
+      <h1 className={classes.h1}>Set Search</h1>
+      <form
+        className={classes.importBar}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (youtubeId(link) && !ss.running) setImportMode("youtube");
+        }}
+      >
+        <TextField
+          id="set-youtube-link"
+          className={classes.link}
+          label="YouTube link"
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
+          variant="outlined"
+          size="small"
+          error={linkBad}
+          helperText={linkBad ? "Not a YouTube video link" : undefined}
+          inputProps={{ maxLength: 300 }}
+        />
+        <div className={classes.actions}>
+          <button className={classes.primary} disabled={!link.trim() || linkBad || !!ss.running}>Import</button>
+          <button className={classes.paste} type="button" onClick={() => setImportMode("paste")}>Paste tracklist</button>
+        </div>
+      </form>
       {ss.loadError && (
         <div className={classes.note}>
           Couldn't load your sets
@@ -238,11 +262,17 @@ export default function SetSearch({ token, userId, updatePlayer, onPlaySoundclou
         </DialogActions>
       </Dialog>
 
-      {pasteOpen && (
+      {importMode && (
         <PasteDialog
           open
-          onClose={() => setPasteOpen(false)}
-          onImport={ss.importSet}
+          bottomInset={bottomInset}
+          initialLink={linkBad ? "" : link.trim()}
+          lookup={importMode === "youtube" ? ss.findTracklist : null}
+          onClose={() => setImportMode(null)}
+          onImport={async (draft) => {
+            await ss.importSet(draft);
+            setLink("");
+          }}
           scConnected={ss.scConnected}
           busy={!!ss.running}
         />

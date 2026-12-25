@@ -6,7 +6,8 @@ import { parseTracklist } from "../../utils/setsearch/parse";
 import { makeSpotifySearch, makeSoundcloudSearch } from "../../utils/setsearch/match";
 import { initialEntries, runImport, countsOf, slimFeatures } from "../../utils/setsearch/importer";
 import { resolveTrackLink, applyFix, fixedMatch, removedMatch } from "../../utils/setsearch/fix";
-import { youtubeId } from "../../utils/setsearch/youtube";
+import { youtubeId, lookupYoutube } from "../../utils/setsearch/youtube";
+import { watchUrl } from "../../utils/setsearch/theater";
 import { listSetCrates, createSetCrate, saveSetProgress, loadSetData, renameSetCrate, deleteSetCrate } from "../../utils/setsearch/store";
 
 // Set Search state that outlives the tab: the list of set crates and the one
@@ -81,14 +82,16 @@ export function SetSearchProvider({ spotifyWebApi, spotifyRetry, userId, soundcl
     }
   }, []);
 
-  /** Create a set crate from pasted text and start matching. Resolves to its id. */
+  const findTracklist = React.useCallback((videoId, signal) => lookupYoutube(discoApi, videoId, signal), [discoApi]);
+
+  /** Create a set crate from the reviewed tracklist and start matching. Resolves to its id. */
   const importSet = React.useCallback(
-    async ({ title, link, text }) => {
+    async ({ title, link, text, kind = "paste" }) => {
       const uid = live.current.userId;
       const parsed = parseTracklist(text);
       const entries = initialEntries(parsed.entries);
       const videoId = youtubeId(link);
-      const source = { kind: "paste", url: link ? String(link).trim() : null, videoId };
+      const source = { kind, url: videoId ? watchUrl(videoId) : null, videoId };
       const { id, summary } = await createSetCrate(uid, { title: title.trim(), source, raw: text, moments: parsed.moments, entries });
       setSets((list) => [{ id, ...summary }, ...(list || [])]);
       run(id, parsed.moments, entries);
@@ -160,8 +163,8 @@ export function SetSearchProvider({ spotifyWebApi, spotifyRetry, userId, soundcl
   }, []);
 
   const value = React.useMemo(
-    () => ({ sets, loadError, load, ensureLoaded, running, runError, scConnected, importSet, resume, stop, rename, remove, loadData, resolveLink, fixMatch }),
-    [sets, loadError, load, ensureLoaded, running, runError, scConnected, importSet, resume, stop, rename, remove, loadData, resolveLink, fixMatch]
+    () => ({ sets, loadError, load, ensureLoaded, running, runError, scConnected, findTracklist, importSet, resume, stop, rename, remove, loadData, resolveLink, fixMatch }),
+    [sets, loadError, load, ensureLoaded, running, runError, scConnected, findTracklist, importSet, resume, stop, rename, remove, loadData, resolveLink, fixMatch]
   );
   return <SetSearchContext.Provider value={value}>{children}</SetSearchContext.Provider>;
 }
