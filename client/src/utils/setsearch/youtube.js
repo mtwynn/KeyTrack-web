@@ -46,11 +46,18 @@ export function tracklistChoices({ description, comments }) {
     const songs = entries.filter((e) => e.layer === "a" && e.artists.length && e.title);
     if (songs.length < moments.length / 2) return;
     seen.add(text);
-    choices.push({ kind, text, moments: moments.length, likes });
+    choices.push({ kind, text, moments: moments.length, tracks: entries.length, likes });
   };
   add(description, "description", 0);
   comments.forEach(({ text, likes }) => add(text, "comment", likes));
-  return choices.sort((a, b) => b.moments - a.moments || b.likes - a.likes);
+  // One comment may split a mix across two timestamps while another lists
+  // every layer together. Only break near ties by track count: a short list
+  // with lots of layers shouldn't displace a full set.
+  const longest = Math.max(0, ...choices.map((c) => c.moments));
+  return choices.sort((a, b) => {
+    if (Math.min(a.moments, b.moments) >= longest - 1 && a.tracks !== b.tracks) return b.tracks - a.tracks;
+    return b.moments - a.moments || b.likes - a.likes;
+  });
 }
 
 export async function lookupYoutube(backend, videoId, signal) {

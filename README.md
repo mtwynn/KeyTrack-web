@@ -132,7 +132,7 @@ Links, favorites and tags sync to your account; the artist index and discographi
 
 ### 🎛️ Turn a DJ set into a crate
 
-**Set Search** turns a DJ set into a crate. Paste a YouTube link and click **Import**. KeyTrack checks the description and up to 300 top-level comments for a tracklist with at least five increasing timestamps and artist–title pairs. Review the longest match, switch sources if there are alternatives, or edit the text, then click **Import** to save. If no list turns up, the video link stays in **Paste tracklist**. You can also paste a tracklist without a video.
+**Set Search** turns a DJ set into a crate. Paste a YouTube link and click **Import**. KeyTrack checks the description and up to 300 top-level comments for a tracklist with at least five increasing timestamps and artist–title pairs. Among lists within one timestamp of the longest, it favors the one with more tracks. Review the match, switch sources if there are alternatives, or edit the text, then click **Import** to save. If no list turns up, the video link stays in **Paste tracklist**. You can also paste a tracklist without a video.
 
 KeyTrack matches tracks on Spotify and SoundCloud. The crate keeps the order the set was played: every "w/" layer gets its own row under the track it was mixed with, repeat plays stay in, and IDs and tracks it can't find keep their place.
 

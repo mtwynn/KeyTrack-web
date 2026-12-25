@@ -1,5 +1,15 @@
 const changelog = [
   {
+    version: "1.33.1",
+    date: "12/24/26",
+    changes: [
+      {
+        type: "bugfix",
+        desc: "When YouTube tracklists are within one timestamp of the longest list, Set Search now favors the one with more tracks, including layers mixed together. The source picker shows the track count for each list.",
+      },
+    ],
+  },
+  {
     version: "1.33.0",
     date: "12/24/26",
     changes: [
