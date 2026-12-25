@@ -132,7 +132,9 @@ Links, favorites and tags sync to your account; the artist index and discographi
 
 ### 🎛️ Turn a DJ set into a crate
 
-**Set Search** turns a set you found, usually a YouTube video with the tracklist in the comments, into a crate. Paste the tracklist and the video link, and KeyTrack finds every track on Spotify or, for the remixes, edits and bootlegs that never reach streaming, on SoundCloud. The crate keeps the order the set was played: every "w/" layer gets its own row under the track it was mixed with, repeat plays stay in, and IDs and tracks it can't find keep their place.
+**Set Search** turns a DJ set into a crate. Paste a YouTube link and click **Import**. KeyTrack checks the description and up to 300 top-level comments for a tracklist with at least five increasing timestamps and artist–title pairs. Review the longest match, switch sources if there are alternatives, or edit the text, then click **Import** to save. If no list turns up, the video link stays in **Paste tracklist**. You can also paste a tracklist without a video.
+
+KeyTrack matches tracks on Spotify and SoundCloud. The crate keeps the order the set was played: every "w/" layer gets its own row under the track it was mixed with, repeat plays stay in, and IDs and tracks it can't find keep their place.
 
 Set crates work like any other crate (search, key, BPM, year and energy filters, sorting, harmonic matches and playback) and add **Set order**, **Unique** for first plays only, and **Check** and **Not found** for the matches that need a look. Times, key changes between moments and stage notes show in the list, under a key-colored map of the whole set. Set crates live in their own tab, never mix with your Library or DiscoSearch crates, and sync to your account.
 
@@ -240,7 +242,7 @@ npm start                   # serves on http://localhost:3000
 3. Open your **Library**, dig through crates by key / BPM / energy, build sets, and play tracks in-browser
 4. Open **Artwork Explorer** to browse your covers as a visual reference board
 5. Open **DiscoSearch** to browse every artist in your playlists and open their full discographies (connect SoundCloud from the account menu to include it)
-6. Open **Set Search** and paste a set's tracklist to turn it into a crate
+6. Open **Set Search** and import a YouTube link or paste a tracklist
 
 ---
 
@@ -287,6 +289,8 @@ cd client && npm run build && netlify deploy --prod   # publish dir: ./build
 ```
 
 **Backend (Heroku)** — auto-deploys when `master` updates. For production set `SPOTIFY_ID`, `SPOTIFY_SECRET`, and `NODE_ENV=production`, and register the production `https://<your-app>/callback` redirect URI in the Spotify dashboard.
+
+**Set Search (optional)** — enable YouTube Data API v3 and restrict a standard API key to that API. Set `YOUTUBE_API_KEY` only in Heroku Config Vars or `local-server/.env`, never in the client. `GET /setsearch/youtube?v=<videoId>` uses at most four YouTube requests per lookup. Manual paste and the video player work without this key.
 
 ---
 

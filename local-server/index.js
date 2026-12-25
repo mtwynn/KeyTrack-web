@@ -661,6 +661,8 @@ const requestJson = (opts) =>
     );
   });
 
+app.get('/setsearch/youtube', require('./youtube')(requestJson, process.env.YOUTUBE_API_KEY));
+
 let mbChain = Promise.resolve();
 let mbLastAt = 0;
 const mbGet = (path, qs) => {
