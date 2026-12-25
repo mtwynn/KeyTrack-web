@@ -26,6 +26,16 @@ describe("youtubeId", () => {
       expect(tracklistChoices({ description: "No tracklist", comments: [] })).toEqual([]);
     });
 
+    it("prefers layered coverage over one extra timestamp, but not a much shorter set with many layers", () => {
+      const layered = list.replace("One", "One w/ G - Seven w/ H - Eight");
+      const longer = `${list}\n5:00 F - Six`;
+      const [best] = tracklistChoices({ description: longer, comments: [{ text: layered, likes: 0 }] });
+      expect(best.text).toBe(layered);
+      const complete = `${longer}\n6:00 G - Seven`;
+      const [full] = tracklistChoices({ description: complete, comments: [{ text: `${layered} w/ I - Nine`, likes: 20 }] });
+      expect(full.text).toBe(complete);
+    });
+
     it.each([["dabin-redrocks-2026", 76, 128], ["illenium-lost-lands-2026", 46, 77]])("recognizes %s as a public comment", (name, times, rows) => {
       const raw = fs.readFileSync(path.join(__dirname, "__fixtures__", `${name}.txt`), "utf8");
       const text = raw.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");

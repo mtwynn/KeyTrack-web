@@ -121,7 +121,7 @@ export default function PasteDialog({ open, onClose, onImport, scConnected, busy
           >
             {choices.map((c, i) => (
               <option key={i} value={i}>
-                {c.kind === "description" ? "Description" : `Comment ${i + 1} · ${c.likes} likes`} · {c.moments} moments
+                {c.kind === "description" ? "Description" : `Comment ${i + 1} · ${c.likes} likes`} · {c.tracks} tracks
               </option>
             ))}
           </TextField>
